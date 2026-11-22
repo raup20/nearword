@@ -32,6 +32,10 @@ python build_rankings.py --rebuild-vocab
 python evaluate.py
 ```
 
-## Deploy to Cloudflare Pages
-- **Build command**: *(leave empty)*
-- **Build output directory**: `web`
+## Deploy to Cloudflare (Workers Static Assets)
+Deploy directly with the official Cloudflare CLI (`cf`):
+```bash
+cf auth login
+cf deploy ./web
+```
+Or connect this GitHub repo in the Cloudflare dashboard (**Workers & Pages** → **Create** → import repo, leave build command blank, set static assets directory to `web`). `web/_headers` automatically applies all security headers.

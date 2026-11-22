@@ -6,6 +6,9 @@ __pycache__/
 # Large downloaded embedding archives (~600 MB; re-downloaded when rebuilding)
 data_cache/
 
+# Cloudflare CLI build output
+.cloudflare/
+
 # OS & editor files
 .DS_Store
 Thumbs.db
