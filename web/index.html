@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nearword — Semantic Word Guessing</title>
+  <script src="theme-init.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <h1>Nearword</h1>
+        <span class="game-pill" id="game-pill">Game #1</span>
+      </div>
+      <nav class="actions" aria-label="Game controls">
+        <button class="btn-ghost" id="btn-hint" title="Reveal a closer word">Hint</button>
+        <button class="btn-ghost" id="btn-new" title="Switch to another puzzle">New Game</button>
+        <button class="btn-ghost" id="btn-giveup" title="Reveal the secret word">Give Up</button>
+        <button class="btn-icon" id="btn-theme" title="Toggle dark/light mode" aria-label="Toggle theme">☀</button>
+        <button class="btn-icon" id="btn-info" title="How to play" aria-label="How to play">?</button>
+      </nav>
+    </header>
+
+    <div class="stats-bar">
+      <span>Guesses: <strong id="stat-guesses">0</strong></span>
+      <span>Hints: <strong id="stat-hints">0</strong></span>
+      <span>Best: <strong id="stat-best">—</strong></span>
+    </div>
+
+    <main>
+      <form id="guess-form" class="guess-form" autocomplete="off">
+        <input
+          id="guess-input"
+          type="text"
+          maxlength="32"
+          placeholder="Type a single word..."
+          spellcheck="false"
+          autocapitalize="none"
+          autocomplete="off"
+          autofocus
+        />
+        <button type="submit" class="btn-primary" id="btn-submit">Guess</button>
+      </form>
+
+      <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
+
+      <section id="win-banner" class="win-banner hidden" aria-live="polite">
+        <div class="win-header">
+          <h2 id="win-title">You found it!</h2>
+          <p id="win-subtitle"></p>
+        </div>
+        <div class="top-words-wrap">
+          <div class="top-words-label">Closest words to <strong id="win-word"></strong></div>
+          <div id="win-top-words" class="top-words-chips"></div>
+        </div>
+        <div class="win-actions">
+          <button class="btn-primary" id="btn-next-game">Next Game</button>
+        </div>
+      </section>
+
+      <section id="latest-section" class="latest-section hidden">
+        <div class="section-label">Latest guess</div>
+        <div id="latest-card"></div>
+      </section>
+
+      <section id="history-section" class="history-section">
+        <div class="section-header hidden" id="history-header">
+          <span class="section-label">All guesses (closest first)</span>
+          <span class="vocab-note" id="vocab-note"></span>
+        </div>
+        <div id="guess-list" class="guess-list"></div>
+        <div id="empty-state" class="empty-state">
+          <p>Guess the secret word. Every valid English word is ranked from <strong>#1</strong> (the secret word) to <strong id="empty-total">20,000</strong>.</p>
+          <p class="empty-sub">Single words only · Common filler words like <em>the</em> or <em>and</em> don't count.</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Game Picker Modal -->
+  <div id="picker-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="picker-title">
+    <div class="modal-backdrop" data-close="picker-modal"></div>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="picker-title">Choose a Game</h2>
+        <button class="btn-icon" data-close="picker-modal" aria-label="Close">×</button>
+      </div>
+      <div class="picker-actions">
+        <button class="btn-primary" id="btn-random-game">Random Unplayed Game</button>
+      </div>
+      <div id="game-grid" class="game-grid"></div>
+    </div>
+  </div>
+
+  <!-- Info Modal -->
+  <div id="info-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="info-title">
+    <div class="modal-backdrop" data-close="info-modal"></div>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="info-title">How to Play</h2>
+        <button class="btn-icon" data-close="info-modal" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body">
+        <p>Guess the secret word. After each guess, you'll get a rank showing how close your word is to the secret word (<strong>#1</strong>).</p>
+        <h3>How rankings work</h3>
+        <p>Every word in the 18,000-word dictionary is ranked by meaning—combining dictionary definitions, everyday usage, and real-world relationships. The lower the number, the closer you are.</p>
+        <h3>Rules</h3>
+        <ul>
+          <li>Single English words only (cities like <em>miami</em> count; multi-word phrases like <em>new york</em> don't).</li>
+          <li>Plurals, tenses, and variations automatically match their base word (e.g., <em>children</em> → <em>child</em>, <em>glaciers</em> → <em>glacier</em>).</li>
+          <li>Common filler words (<em>the</em>, <em>an</em>, <em>and</em>, etc.) and non-words don't count.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
