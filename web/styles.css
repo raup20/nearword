@@ -97,8 +97,15 @@ body {
 
 .app {
   max-width: 560px;
+  min-height: 100vh;
   margin: 0 auto;
-  padding: 28px 20px 64px;
+  padding: 28px 20px 28px;
+  display: flex;
+  flex-direction: column;
+}
+
+.app > main {
+  flex: 1;
 }
 
 /* Header */
@@ -617,8 +624,8 @@ button:disabled {
 
 /* Footer & Legal Page */
 .site-footer {
-  margin-top: 48px;
-  padding-top: 16px;
+  margin-top: auto;
+  padding-top: 32px;
   border-top: 1px solid var(--border);
   text-align: center;
   font-size: 0.78rem;
