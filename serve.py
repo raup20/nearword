@@ -1,4 +1,4 @@
-"""Hardened local/static HTTP server for Nearword."""
+"""Hardened local/static HTTP server for Warmword."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ _limiter = RateLimiter(RATE_LIMIT_MAX, RATE_LIMIT_WINDOW)
 
 
 class HardenedHandler(SimpleHTTPRequestHandler):
-    server_version = "Nearword"
+    server_version = "Warmword"
     sys_version = ""
 
     def __init__(self, *args, **kwargs):
@@ -121,7 +121,7 @@ class HardenedHandler(SimpleHTTPRequestHandler):
 
 def main() -> None:
     server = ThreadingHTTPServer((HOST, PORT), HardenedHandler)
-    print(f"Nearword (hardened) running at http://{HOST}:{PORT}")
+    print(f"Warmword (hardened) running at http://{HOST}:{PORT}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

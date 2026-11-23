@@ -1,4 +1,4 @@
-# Nearword
+# Warmword
 
 A minimal semantic word-guessing game. Guess a single English word and see its exact numerical rank from **#1** (the secret word) to **#18,000** based on meaning.
 

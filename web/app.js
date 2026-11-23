@@ -1,8 +1,8 @@
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "nearword_state_v5";
-  const THEME_KEY = "nearword_theme";
+  const STORAGE_KEY = "warmword_state_v1";
+  const THEME_KEY = "warmword_theme";
 
   // DOM elements
   const els = {
