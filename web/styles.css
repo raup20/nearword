@@ -615,6 +615,62 @@ button:disabled {
   display: none !important;
 }
 
+/* Footer & Legal Page */
+.site-footer {
+  margin-top: 48px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--text-light);
+}
+
+.site-footer a,
+.legal-content a {
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.site-footer a:hover,
+.legal-content a:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.actions a.btn-ghost {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.legal-content {
+  margin-top: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.legal-content h2 {
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+
+.legal-content p + p {
+  margin-top: 8px;
+}
+
+.legal-content code {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.82rem;
+  background: var(--surface-subtle);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
 @media (max-width: 480px) {
   .app { padding: 18px 14px 48px; }
   .topbar { flex-wrap: wrap; }
