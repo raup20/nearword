@@ -1,0 +1,49 @@
+server:
+  port: ${PORT:8080}
+  servlet:
+    session:
+      tracking-modes: cookie
+
+spring:
+  application:
+    name: warmword-api
+  profiles:
+    default: dev
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+warmword:
+  packs-dir: ${WARMWORD_PACKS_DIR:../data/packs}
+  web-dir: ${WARMWORD_WEB_DIR:../web}
+  cors-origins: ${WARMWORD_CORS_ORIGINS:http://localhost:8080,http://127.0.0.1:8080,http://127.0.0.1:8765,https://warmword.pages.dev}
+  cookie-secure: ${WARMWORD_COOKIE_SECURE:false}
+  epoch-date: "2026-11-01"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+---
+spring:
+  config:
+    activate:
+      on-profile: dev
+  datasource:
+    url: jdbc:h2:file:./.local-db/warmword;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+
+---
+spring:
+  config:
+    activate:
+      on-profile: prod
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://postgres:5432/warmword}
+    driver-class-name: org.postgresql.Driver
+    username: ${SPRING_DATASOURCE_USERNAME:warmword}
+    password: ${SPRING_DATASOURCE_PASSWORD:warmword}

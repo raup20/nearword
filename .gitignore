@@ -3,8 +3,13 @@
 __pycache__/
 *.py[cod]
 
-# Large downloaded embedding archives (~600 MB; re-downloaded when rebuilding)
+# Large downloaded embedding & dictionary archives (~1.6 GB; cached locally)
 data_cache/
+
+# Kotlin / Gradle build & local dev H2 database
+backend/.gradle/
+backend/build/
+backend/.local-db/
 
 # Cloudflare CLI build output
 .cloudflare/
