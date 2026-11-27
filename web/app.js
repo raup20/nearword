@@ -1034,19 +1034,44 @@
     }
   });
 
-  // Bootstrap
+  // Bootstrap (with automatic cold-start wake-up retries for free-tier container sleep)
   async function init() {
     applyStaticLabels();
-    try {
-      const meRes = await apiFetch("/api/v1/auth/me");
-      if (meRes && meRes.authenticated) {
-        currentUser = meRes.user;
+    const wakeMsg =
+      currentLang === "ka"
+        ? "სერვერი იღვიძებს — გთხოვთ დაიცადოთ ~20 წამი..."
+        : "Waking up game server — takes ~20s after idle…";
+    const wakeTimer = setTimeout(() => {
+      setFeedback(wakeMsg, "info");
+    }, 2200);
+
+    let lastErr = null;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try {
+        const meRes = await apiFetch("/api/v1/auth/me");
+        clearTimeout(wakeTimer);
+        if (meRes && meRes.authenticated) {
+          currentUser = meRes.user;
+        }
+        setFeedback("", "");
+        await loadActivePuzzle();
+        return;
+      } catch (err) {
+        lastErr = err;
+        const transient = !err.status || err.status === 502 || err.status === 503 || err.status === 504;
+        if (!transient || attempt === 5) break;
+        setFeedback(wakeMsg, "info");
+        await new Promise((r) => setTimeout(r, 4500));
       }
-      await loadActivePuzzle();
-    } catch (err) {
-      console.error(err);
-      setFeedback("Backend API offline — start the Spring Boot server (`./gradlew bootRun`).", "error");
     }
+    clearTimeout(wakeTimer);
+    console.error(lastErr);
+    setFeedback(
+      currentLang === "ka"
+        ? "სერვერთან დაკავშირება ვერ მოხერხდა — სცადეთ გვერდის განახლება."
+        : "Game server unavailable — please refresh in a moment.",
+      "error"
+    );
   }
 
   init();

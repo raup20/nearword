@@ -55,18 +55,27 @@ class PuzzleService(
     fun syncLanguagePacks() {
         for (lang in rankingStore.availableLanguages()) {
             val pack = rankingStore.getPack(lang)
-            var synced = 0
-            for (g in pack.manifest.games) {
-                val existingId = jdbc.sql(
-                    "SELECT id FROM puzzles WHERE lang = :lang AND secret_word = :word"
-                )
-                    .param("lang", lang)
-                    .param("word", g.word)
-                    .query(Long::class.java)
-                    .optional()
-                    .orElse(null)
+            val existingByWord = jdbc.sql(
+                "SELECT id, lang, practice_number, secret_word, vocab_hash FROM puzzles WHERE lang = :lang"
+            )
+                .param("lang", lang)
+                .query { rs, _ ->
+                    DbPuzzle(
+                        id = rs.getLong("id"),
+                        lang = rs.getString("lang"),
+                        practiceNumber = rs.getInt("practice_number"),
+                        secretWord = rs.getString("secret_word"),
+                        vocabHash = rs.getString("vocab_hash"),
+                    )
+                }
+                .list()
+                .associateBy { it.secretWord }
 
-                if (existingId == null) {
+            var inserted = 0
+            var updated = 0
+            for (g in pack.manifest.games) {
+                val existing = existingByWord[g.word]
+                if (existing == null) {
                     jdbc.sql(
                         """
                         INSERT INTO puzzles (lang, practice_number, secret_word, vocab_hash)
@@ -78,7 +87,8 @@ class PuzzleService(
                         .param("word", g.word)
                         .param("hash", pack.manifest.vocabHash)
                         .update()
-                } else {
+                    inserted++
+                } else if (existing.practiceNumber != g.id || existing.vocabHash != pack.manifest.vocabHash) {
                     jdbc.sql(
                         """
                         UPDATE puzzles
@@ -88,12 +98,15 @@ class PuzzleService(
                     )
                         .param("num", g.id)
                         .param("hash", pack.manifest.vocabHash)
-                        .param("id", existingId)
+                        .param("id", existing.id)
                         .update()
+                    updated++
                 }
-                synced++
             }
-            log.info("Synchronized {} puzzles in DB for language '{}'", synced, lang)
+            log.info(
+                "Synchronized {} puzzles in DB for language '{}' (inserted={}, updated={})",
+                pack.manifest.games.size, lang, inserted, updated
+            )
         }
     }
 

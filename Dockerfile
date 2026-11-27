@@ -25,4 +25,4 @@ ENV SPRING_PROFILES_ACTIVE=prod \
 
 USER warmword
 EXPOSE 8080
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-jar", "/app/app.jar"]
+ENTRYPOINT ["java", "-XX:+UseSerialGC", "-Xms96m", "-Xmx270m", "-XX:MaxMetaspaceSize=112m", "-XX:ReservedCodeCacheSize=48m", "-Xss512k", "-jar", "/app/app.jar"]

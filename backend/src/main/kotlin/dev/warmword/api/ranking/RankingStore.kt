@@ -233,7 +233,7 @@ class RankingStore(
             dir.resolve("stopwords.json").toFile(),
             object : TypeReference<List<String>>() {}
         )
-        val aliases: Map<String, String> = mapper.readValue(
+        val rawAliases: Map<String, String> = mapper.readValue(
             dir.resolve("aliases.json").toFile(),
             object : TypeReference<Map<String, String>>() {}
         )
@@ -244,8 +244,15 @@ class RankingStore(
             HintMeta()
         }
 
-        val wordToIdx = HashMap<String, Int>(vocab.size * 2)
+        val wordToIdx = HashMap<String, Int>(vocab.size * 4 / 3 + 4)
         vocab.forEachIndexed { idx, w -> wordToIdx[w] = idx }
+
+        // Deduplicate canonical target strings against vocab to save heap on 512MB containers
+        val aliases = HashMap<String, String>(rawAliases.size * 4 / 3 + 4)
+        for ((inflected, canon) in rawAliases) {
+            val idx = wordToIdx[canon]
+            aliases[inflected] = if (idx != null) vocab[idx] else canon
+        }
 
         log.info(
             "Pack [{}] ready: vocab={}, aliases={}, games={}, hash={}",

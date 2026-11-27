@@ -1,5 +1,6 @@
 package dev.warmword.api
 
+import dev.warmword.api.config.ProdDataSourceConfig
 import jakarta.servlet.http.Cookie
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -134,5 +135,26 @@ class WarmwordApiApplicationTests {
             cookie(guestCookie!!)
         }.andExpect { status { isOk() } }.andReturn()
         assertEquals(1, mapper.readTree(kaStatsRes.response.contentAsString)["totalSolved"].asInt())
+    }
+
+    @Test
+    fun `parses supabase neon and render postgres urls cleanly`() {
+        val supa = ProdDataSourceConfig.parsePostgresUrl(
+            "postgresql://postgres.abcdef:s3cr%40t%21pw@aws-0-eu-central-1.pooler.supabase.com:6543/postgres?sslmode=require",
+            "fallback",
+            "fallback"
+        )
+        assertEquals("jdbc:postgresql://aws-0-eu-central-1.pooler.supabase.com:6543/postgres?sslmode=require", supa.jdbcUrl)
+        assertEquals("postgres.abcdef", supa.username)
+        assertEquals("s3cr@t!pw", supa.password)
+
+        val render = ProdDataSourceConfig.parsePostgresUrl(
+            "postgres://warmword_user:plainpass@dpg-1234-a.frankfurt-postgres.render.com/warmword_db",
+            "fallback",
+            "fallback"
+        )
+        assertEquals("jdbc:postgresql://dpg-1234-a.frankfurt-postgres.render.com:5432/warmword_db", render.jdbcUrl)
+        assertEquals("warmword_user", render.username)
+        assertEquals("plainpass", render.password)
     }
 }
