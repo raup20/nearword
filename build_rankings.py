@@ -54,7 +54,7 @@ ROOT = Path(__file__).resolve().parent
 CACHE_DIR = ROOT / "data_cache"
 NUMBERBATCH_PATH = CACHE_DIR / "numberbatch-en-19.08.txt.gz"
 GLOVE_PATH = CACHE_DIR / "glove-wiki-gigaword-200.gz"
-WEB_DATA_DIR = ROOT / "web" / "data"
+WEB_DATA_DIR = ROOT / "data" / "packs" / "en"
 RANKINGS_DIR = WEB_DATA_DIR / "rankings"
 
 VOCAB_SIZE = 18000

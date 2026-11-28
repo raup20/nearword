@@ -1,17 +1,185 @@
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "warmword_state_v1";
   const THEME_KEY = "warmword_theme";
+  const PREFS_KEY = "warmword_prefs_v2";
 
-  // DOM elements
+  const metaApi = document.querySelector('meta[name="warmword-api"]');
+  const API_BASE = metaApi ? metaApi.content.replace(/\/+$/, "") : "";
+
+  const I18N = {
+    en: {
+      hint: "Hint",
+      practiceBtn: "Practice",
+      dailyBtn: "Daily",
+      giveUp: "Give Up",
+      signIn: "Sign In",
+      guesses: "Guesses",
+      hints: "Hints",
+      best: "Best",
+      placeholder: "Type a single word...",
+      guessBtn: "Guess",
+      latest: "Latest guess",
+      allGuesses: "All guesses (closest first)",
+      outOf: (n) => `out of ${n.toLocaleString()} words`,
+      emptyMainPrefix: "Guess the secret word. Every valid word is ranked from ",
+      emptyMainMid: " to ",
+      emptySub: "Single words only · Common filler words don't count.",
+      dailyPill: (n) => `Daily #${n}`,
+      practicePill: (n) => `Practice #${n}`,
+      hintBadge: "hint",
+      closestTo: "Closest words to",
+      leaderboard: "Leaderboard",
+      nextPractice: "Practice Puzzle",
+      winTitle: (w) => `You found "${w}"!`,
+      winSub: (g, h) =>
+        `Solved in ${g} guess${g === 1 ? "" : "es"}${h > 0 ? ` and ${h} hint${h === 1 ? "" : "s"}` : ""}.`,
+      gaveUpTitle: (w) => `The word was "${w}"`,
+      gaveUpSub: (g) => `You made ${g} guess${g === 1 ? "" : "es"} before revealing it.`,
+      normalizedAlready: (raw, canon, r) =>
+        `Normalized "${raw}" → "${canon}" (already guessed, #${r.toLocaleString()}).`,
+      alreadyGuessed: (w, r) => `You already guessed "${w}" (#${r.toLocaleString()}).`,
+      normalizedGuess: (raw, canon, r) => `Normalized "${raw}" → "${canon}" (#${r.toLocaleString()}).`,
+      normalizedWin: (raw, canon) => `Normalized "${raw}" → "${canon}".`,
+      soClose: (w, r) => `So close! "${w}" is #${r}.`,
+      hintRevealed: (w, r) => `Hint revealed: "${w}" (#${r.toLocaleString()}).`,
+      pickerTitle: "Choose a Mode",
+      playDaily: "Play Today's Daily",
+      randomPractice: "Random Practice",
+      practiceGrid: "Practice Puzzles",
+      lbTitle: "Leaderboard (English)",
+      lbDailyTab: "Today's Daily",
+      lbStreaksTab: "All-Time Solvers",
+      lbEmpty: "No registered solves yet today — be the first!",
+      lbPrompt: "Sign in so your daily solves appear on the leaderboard.",
+      colRank: "#",
+      colPlayer: "Player",
+      colGuesses: "Guesses",
+      colHints: "Hints",
+      colTime: "Time",
+      colWins: "Daily Wins",
+      colAvg: "Avg Guesses",
+      accountTitle: "Account",
+      createAccount: "Create Account",
+      username: "Username",
+      emailOpt: "Email (optional)",
+      password: "Password",
+      authNote: "Guest progress in this browser is automatically claimed when you sign in or create an account.",
+      claimedToast: (n) => (n > 0 ? `Welcome! Claimed ${n} solved/active puzzle(s) onto your account.` : "Signed in!"),
+      signOut: "Sign Out",
+      statsLangSub: "English Stats",
+      stStreak: "Daily Streak",
+      stBestStreak: "Best Streak",
+      stDaily: "Daily Wins",
+      stTotal: "Total Solved",
+      stBestG: "Best Solve",
+      stAvgG: "Avg Guesses",
+      infoTitle: "How to Play",
+      infoParagraphs: [
+        "Guess the secret word. After each guess, you'll see its exact numerical rank showing how close it is in meaning to the secret word (#1).",
+        "Play Today's Daily (one shared word per day with a live leaderboard) or switch to Practice mode anytime.",
+      ],
+      infoRulesTitle: "Rules",
+      infoRules: [
+        "Single English words only (cities like miami count; multi-word phrases like new york don't).",
+        "Plurals, verb tenses, and variations automatically match their base word (children → child, glaciers → glacier).",
+        "Common filler words (the, an, and, etc.) and non-words don't count.",
+      ],
+    },
+    ka: {
+      hint: "მინიშნება",
+      practiceBtn: "ვარჯიში",
+      dailyBtn: "დღის სიტყვა",
+      giveUp: "დანებება",
+      signIn: "შესვლა",
+      guesses: "მცდელობა",
+      hints: "მინიშნება",
+      best: "საუკეთესო",
+      placeholder: "შეიყვანე ერთი ქართული სიტყვა...",
+      guessBtn: "ცდა",
+      latest: "ბოლო სიტყვა",
+      allGuesses: "ყველა მცდელობა (სიახლოვის მიხედვით)",
+      outOf: (n) => `${n.toLocaleString()} სიტყვიდან`,
+      emptyMainPrefix: "გამოიცანი საიდუმლო სიტყვა. ყველა სიტყვა დალაგებულია ",
+      emptyMainMid: "-დან ",
+      emptySub: "მხოლოდ ერთი სიტყვა · დამხმარე სიტყვები (და, რომ, ეს...) არ ითვლება.",
+      dailyPill: (n) => `დღის #${n}`,
+      practicePill: (n) => `ვარჯიში #${n}`,
+      hintBadge: "მინიშნება",
+      closestTo: "უახლოესი სიტყვები:",
+      leaderboard: "ლიდერბორდი",
+      nextPractice: "სავარჯიშო თამაში",
+      winTitle: (w) => `გამოიცანი: „${w}“!`,
+      winSub: (g, h) =>
+        `${g} მცდელობა${h > 0 ? ` და ${h} მინიშნება` : ""}.`,
+      gaveUpTitle: (w) => `საიდუმლო სიტყვა იყო „${w}“`,
+      gaveUpSub: (g) => `გამჟღავნებამდე სცადე ${g} სიტყვა.`,
+      normalizedAlready: (raw, canon, r) =>
+        `ჩასწორდა „${raw}“ → „${canon}“ (უკვე ნაცადია, #${r.toLocaleString()}).`,
+      alreadyGuessed: (w, r) => `„${w}“ უკვე სცადე (#${r.toLocaleString()}).`,
+      normalizedGuess: (raw, canon, r) => `ჩასწორდა „${raw}“ → „${canon}“ (#${r.toLocaleString()}).`,
+      normalizedWin: (raw, canon) => `ჩასწორდა „${raw}“ → „${canon}“.`,
+      soClose: (w, r) => `ძალიან ახლოსაა! „${w}“ არის #${r}.`,
+      hintRevealed: (w, r) => `მინიშნება: „${w}“ (#${r.toLocaleString()}).`,
+      pickerTitle: "აირჩიე რეჟიმი",
+      playDaily: "დღევანდელი სიტყვა",
+      randomPractice: "შემთხვევითი ვარჯიში",
+      practiceGrid: "სავარჯიშო სიტყვები",
+      lbTitle: "ლიდერბორდი (ქართული)",
+      lbDailyTab: "დღის შედეგები",
+      lbStreaksTab: "ყველა დროის",
+      lbEmpty: "დღეს ჯერ არავის გამოუცნია — იყავი პირველი!",
+      lbPrompt: "შედი ანგარიშზე, რომ შენი შედეგი ლიდერბორდზე გამოჩნდეს.",
+      colRank: "#",
+      colPlayer: "მოთამაშე",
+      colGuesses: "მცდელობა",
+      colHints: "მინიშნება",
+      colTime: "დრო",
+      colWins: "მოგება",
+      colAvg: "საშ. მცდელობა",
+      accountTitle: "ანგარიში",
+      createAccount: "რეგისტრაცია",
+      username: "მომხმარებლის სახელი",
+      emailOpt: "ელ-ფოსტა (არასავალდებულო)",
+      password: "პაროლი",
+      authNote: "სტუმრის პროგრესი ავტომატურად მიებმება შენს ანგარიშს შესვლისას ან რეგისტრაციისას.",
+      claimedToast: (n) => (n > 0 ? `მოგესალმებით! ანგარიშზე გადმოვიდა ${n} თამაში.` : "წარმატებით შეხვედი!"),
+      signOut: "გასვლა",
+      statsLangSub: "ქართული სტატისტიკა",
+      stStreak: "დღიური სერია",
+      stBestStreak: "საუკეთესო სერია",
+      stDaily: "დღის მოგება",
+      stTotal: "სულ გამოცნობილი",
+      stBestG: "საუკეთესო შედეგი",
+      stAvgG: "საშ. მცდელობა",
+      infoTitle: "თამაშის წესები",
+      infoParagraphs: [
+        "გამოიცანი საიდუმლო სიტყვა (#1). ყოველი მცდელობის შემდეგ გაიგებ სიტყვის რიგით ნომერს აზრობრივი სიახლოვის მიხედვით — რაც უფრო პატარაა რიცხვი, მით უფრო ახლოს ხარ.",
+        "შეგიძლია ითამაშო როგორც „დღის სიტყვა“ (საერთო ყოველდღიური თავსატეხი ლიდერბორდით), ისე სავარჯიშო რეჟიმი.",
+      ],
+      infoRulesTitle: "წესები",
+      infoRules: [
+        "მხოლოდ ერთი ქართული სიტყვა (ქალაქები, მაგ. თბილისი, დასაშვებია).",
+        "ბრუნვები, მრავლობითი რიცხვი და თანდებულები (-ში, -ზე, -იდან, -ები...) ავტომატურად გადადის საწყის ფორმაზე (მაგ. ცეცხლში → ცეცხლი, ბავშვები → ბავშვი).",
+        "დამხმარე სიტყვები (და, რომ, არის, ეს...) არ ითვლება.",
+      ],
+    },
+  };
+
+  // DOM references
   const els = {
+    langSwitch: document.getElementById("lang-switch"),
     gamePill: document.getElementById("game-pill"),
     btnHint: document.getElementById("btn-hint"),
-    btnNew: document.getElementById("btn-new"),
+    btnMode: document.getElementById("btn-mode"),
     btnGiveUp: document.getElementById("btn-giveup"),
+    btnLeaderboard: document.getElementById("btn-leaderboard"),
+    btnAccount: document.getElementById("btn-account"),
     btnTheme: document.getElementById("btn-theme"),
     btnInfo: document.getElementById("btn-info"),
+    lblGuesses: document.getElementById("lbl-guesses"),
+    lblHints: document.getElementById("lbl-hints"),
+    lblBest: document.getElementById("lbl-best"),
     statGuesses: document.getElementById("stat-guesses"),
     statHints: document.getElementById("stat-hints"),
     statBest: document.getElementById("stat-best"),
@@ -22,89 +190,146 @@
     winBanner: document.getElementById("win-banner"),
     winTitle: document.getElementById("win-title"),
     winSubtitle: document.getElementById("win-subtitle"),
+    lblClosestTo: document.getElementById("lbl-closest-to"),
     winWord: document.getElementById("win-word"),
     winTopWords: document.getElementById("win-top-words"),
+    btnWinLeaderboard: document.getElementById("btn-win-leaderboard"),
     btnNextGame: document.getElementById("btn-next-game"),
     latestSection: document.getElementById("latest-section"),
+    lblLatest: document.getElementById("lbl-latest"),
     latestCard: document.getElementById("latest-card"),
     historyHeader: document.getElementById("history-header"),
+    lblAllGuesses: document.getElementById("lbl-all-guesses"),
     vocabNote: document.getElementById("vocab-note"),
     guessList: document.getElementById("guess-list"),
     emptyState: document.getElementById("empty-state"),
-    emptyTotal: document.getElementById("empty-total"),
+    emptyMain: document.getElementById("empty-main"),
+    emptySub: document.getElementById("empty-sub"),
     pickerModal: document.getElementById("picker-modal"),
-    infoModal: document.getElementById("info-modal"),
+    pickerTitle: document.getElementById("picker-title"),
+    btnGoDaily: document.getElementById("btn-go-daily"),
     btnRandomGame: document.getElementById("btn-random-game"),
+    lblPracticeGrid: document.getElementById("lbl-practice-grid"),
     gameGrid: document.getElementById("game-grid"),
+    lbModal: document.getElementById("leaderboard-modal"),
+    lbTitle: document.getElementById("lb-title"),
+    tabLbDaily: document.getElementById("tab-lb-daily"),
+    tabLbStreaks: document.getElementById("tab-lb-streaks"),
+    lbMeta: document.getElementById("lb-meta"),
+    lbContent: document.getElementById("lb-content"),
+    lbPrompt: document.getElementById("lb-signin-prompt"),
+    lblLbPrompt: document.getElementById("lbl-lb-prompt"),
+    btnLbSignin: document.getElementById("btn-lb-signin"),
+    accountModal: document.getElementById("account-modal"),
+    accountTitle: document.getElementById("account-title"),
+    authGuestView: document.getElementById("auth-guest-view"),
+    authUserView: document.getElementById("auth-user-view"),
+    tabAuthLogin: document.getElementById("tab-auth-login"),
+    tabAuthRegister: document.getElementById("tab-auth-register"),
+    authForm: document.getElementById("auth-form"),
+    lblUsername: document.getElementById("lbl-username"),
+    authUsername: document.getElementById("auth-username"),
+    fieldEmail: document.getElementById("field-email"),
+    lblEmail: document.getElementById("lbl-email"),
+    authEmail: document.getElementById("auth-email"),
+    lblPassword: document.getElementById("lbl-password"),
+    authPassword: document.getElementById("auth-password"),
+    authError: document.getElementById("auth-error"),
+    btnAuthSubmit: document.getElementById("btn-auth-submit"),
+    lblAuthNote: document.getElementById("lbl-auth-note"),
+    profileUsername: document.getElementById("profile-username"),
+    profileLangLabel: document.getElementById("profile-lang-label"),
+    btnLogout: document.getElementById("btn-logout"),
+    stStreak: document.getElementById("st-streak"),
+    stBestStreak: document.getElementById("st-best-streak"),
+    stDailySolved: document.getElementById("st-daily-solved"),
+    stTotalSolved: document.getElementById("st-total-solved"),
+    stBestGuess: document.getElementById("st-best-guess"),
+    stAvgGuess: document.getElementById("st-avg-guess"),
+    lblStStreak: document.getElementById("lbl-st-streak"),
+    lblStBestStreak: document.getElementById("lbl-st-best-streak"),
+    lblStDaily: document.getElementById("lbl-st-daily"),
+    lblStTotal: document.getElementById("lbl-st-total"),
+    lblStBestG: document.getElementById("lbl-st-best-g"),
+    lblStAvgG: document.getElementById("lbl-st-avg-g"),
+    infoModal: document.getElementById("info-modal"),
+    infoTitle: document.getElementById("info-title"),
+    infoBody: document.getElementById("info-body"),
   };
 
-  // App state
-  let manifest = null;
-  let vocab = [];
-  let stopwords = new Set();
-  let aliases = {};            // inflected form -> canonical base word
-  let hintBlocked = new Set(); // vocab indices never surfaced as hints
-  let properIndices = new Set(); // proper-noun indices (skipped as hints for common-noun targets)
-  let currentGame = null;      // { id, word }
-  let currentRankOrder = [];   // array of vocab indices (index 0 => rank 1)
-  let rankMap = new Map();     // word -> 1-based rank
-  let savedStore = loadStore();
+  // Runtime state
+  let prefs = loadPrefs();
+  let currentLang = prefs.lang || "en";
+  let currentMode = prefs.mode || "daily"; // "daily" | "practice"
+  let currentPracticeNum = prefs.practiceNum || 1;
+  let currentUser = null; // { id, username, email } | null
+  let currentPuzzle = null; // PuzzleStateDto from server
+  let practiceCatalog = []; // PracticeItemDto[]
+  let authTab = "login"; // "login" | "register"
+  let lbTab = "daily"; // "daily" | "streaks"
+  let busy = false;
 
-  function loadStore() {
+  function t() {
+    return I18N[currentLang] || I18N.en;
+  }
+
+  function loadPrefs() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(PREFS_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          const activeWord =
-            typeof parsed.activeWord === "string" && /^[a-z]{2,20}$/.test(parsed.activeWord)
-              ? parsed.activeWord
-              : null;
-          const cleanGames = {};
-          if (parsed.games && typeof parsed.games === "object" && !Array.isArray(parsed.games)) {
-            for (const [k, v] of Object.entries(parsed.games)) {
-              if (!/^[a-z]{2,20}$/.test(k) || !v || typeof v !== "object") continue;
-              const guesses = Array.isArray(v.guesses)
-                ? v.guesses.filter(
-                    (g) =>
-                      g &&
-                      typeof g.word === "string" &&
-                      /^[a-z]{2,20}$/.test(g.word) &&
-                      Number.isInteger(g.rank) &&
-                      g.rank >= 1
-                  ).map((g) => ({ word: g.word, rank: g.rank, isHint: Boolean(g.isHint) }))
-                : [];
-              cleanGames[k] = {
-                guesses,
-                hints: Number.isInteger(v.hints) && v.hints >= 0 ? v.hints : 0,
-                solved: Boolean(v.solved),
-                gaveUp: Boolean(v.gaveUp),
-              };
-            }
-          }
-          return { activeWord, games: cleanGames };
+        const p = JSON.parse(raw);
+        if (p && typeof p === "object") {
+          return {
+            lang: p.lang === "ka" ? "ka" : "en",
+            mode: p.mode === "practice" ? "practice" : "daily",
+            practiceNum: Number.isInteger(p.practiceNum) && p.practiceNum > 0 ? p.practiceNum : 1,
+          };
         }
       }
     } catch (_) {}
-    return { activeWord: null, games: {} };
+    return { lang: "en", mode: "daily", practiceNum: 1 };
   }
 
-  function persistStore() {
+  function savePrefs() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(savedStore));
+      localStorage.setItem(
+        PREFS_KEY,
+        JSON.stringify({
+          lang: currentLang,
+          mode: currentMode,
+          practiceNum: currentPracticeNum,
+        })
+      );
     } catch (_) {}
   }
 
-  function getGameState(gameWord) {
-    if (!savedStore.games[gameWord]) {
-      savedStore.games[gameWord] = {
-        guesses: [],     // [{ word, rank, isHint }]
-        hints: 0,
-        solved: false,
-        gaveUp: false,
-      };
+  async function apiFetch(path, options = {}) {
+    const headers = Object.assign({ Accept: "application/json" }, options.headers || {});
+    if (options.body && !headers["Content-Type"]) {
+      headers["Content-Type"] = "application/json";
     }
-    return savedStore.games[gameWord];
+    const resp = await fetch(`${API_BASE}${path}`, {
+      method: options.method || "GET",
+      headers,
+      body: options.body,
+      credentials: "include",
+    });
+    let payload = null;
+    const text = await resp.text();
+    if (text) {
+      try {
+        payload = JSON.parse(text);
+      } catch (_) {
+        payload = null;
+      }
+    }
+    if (!resp.ok) {
+      const err = new Error((payload && payload.message) || `Request failed (${resp.status})`);
+      err.status = resp.status;
+      err.code = payload && payload.code;
+      throw err;
+    }
+    return payload;
   }
 
   function setFeedback(message = "", type = "") {
@@ -118,15 +343,15 @@
     return "tier-far";
   }
 
-  // Logarithmic closeness bar width (100% at #1, smooth falloff to ~4% at #18,000)
   function getBarWidth(rank, total) {
     if (rank === 1) return 100;
-    const ratio = Math.log(rank) / Math.log(total);
+    const safeTotal = Math.max(2000, total || 18000);
+    const ratio = Math.log(rank) / Math.log(safeTotal);
     const pct = Math.max(4, Math.min(97, (1 - ratio) * 100));
     return pct.toFixed(1);
   }
 
-  function createGuessRow(item, { isLatest = false } = {}) {
+  function createGuessRow(item, totalWords, { isLatest = false } = {}) {
     const row = document.createElement("div");
     const tier = getTier(item.rank);
     row.className = `guess-row ${tier}${isLatest ? " is-latest" : ""}${item.rank === 1 ? " is-win" : ""}`;
@@ -134,7 +359,7 @@
 
     const bar = document.createElement("div");
     bar.className = "guess-bar";
-    bar.style.width = `${getBarWidth(item.rank, vocab.length)}%`;
+    bar.style.width = `${getBarWidth(item.rank, totalWords)}%`;
 
     const wordWrap = document.createElement("div");
     wordWrap.className = "guess-word-wrap";
@@ -147,7 +372,7 @@
     if (item.isHint) {
       const badge = document.createElement("span");
       badge.className = "hint-badge";
-      badge.textContent = "hint";
+      badge.textContent = t().hintBadge;
       wordWrap.appendChild(badge);
     }
 
@@ -157,7 +382,6 @@
     const rankSpan = document.createElement("span");
     rankSpan.className = "guess-rank";
     rankSpan.textContent = `#${item.rank.toLocaleString()}`;
-
     meta.appendChild(rankSpan);
 
     row.appendChild(bar);
@@ -166,95 +390,8 @@
     return row;
   }
 
-  function render() {
-    if (!currentGame) return;
-    const state = getGameState(currentGame.word);
-    const finished = state.solved || state.gaveUp;
-
-    els.gamePill.textContent = `Game #${currentGame.id}`;
-    els.emptyTotal.textContent = vocab.length.toLocaleString();
-    els.vocabNote.textContent = `out of ${vocab.length.toLocaleString()} words`;
-
-    const realGuesses = state.guesses.filter((g) => !g.isHint).length;
-    els.statGuesses.textContent = realGuesses.toLocaleString();
-    els.statHints.textContent = state.hints.toLocaleString();
-
-    if (state.guesses.length > 0) {
-      const best = Math.min(...state.guesses.map((g) => g.rank));
-      els.statBest.textContent = `#${best.toLocaleString()}`;
-    } else {
-      els.statBest.textContent = "—";
-    }
-
-    // Input & buttons state
-    els.guessInput.disabled = finished;
-    els.btnSubmit.disabled = finished;
-    els.btnHint.disabled = finished;
-    els.btnGiveUp.disabled = finished;
-
-    // Win / Give-up banner
-    if (finished) {
-      els.winBanner.classList.remove("hidden");
-      els.winBanner.classList.toggle("gave-up", state.gaveUp && !state.solved);
-      els.winWord.textContent = currentGame.word;
-
-      if (state.solved) {
-        els.winTitle.textContent = `You found "${currentGame.word}"!`;
-        const hintText = state.hints > 0 ? ` and ${state.hints} hint${state.hints === 1 ? "" : "s"}` : "";
-        els.winSubtitle.textContent = `Solved in ${realGuesses} guess${realGuesses === 1 ? "" : "es"}${hintText}.`;
-      } else {
-        els.winTitle.textContent = `The word was "${currentGame.word}"`;
-        els.winSubtitle.textContent = `You made ${realGuesses} guess${realGuesses === 1 ? "" : "es"} before revealing it.`;
-      }
-
-      // Render top 12 closest words (DOM-safe, no innerHTML)
-      els.winTopWords.replaceChildren();
-      for (let i = 1; i <= 12 && i < currentRankOrder.length; i++) {
-        const w = vocab[currentRankOrder[i]];
-        const chip = document.createElement("span");
-        chip.className = "chip";
-        const wordEl = document.createElement("span");
-        wordEl.textContent = w;
-        const rankEl = document.createElement("span");
-        rankEl.className = "chip-rank";
-        rankEl.textContent = `#${i + 1}`;
-        chip.appendChild(wordEl);
-        chip.appendChild(rankEl);
-        els.winTopWords.appendChild(chip);
-      }
-    } else {
-      els.winBanner.classList.add("hidden");
-    }
-
-    // Latest guess
-    if (state.guesses.length > 0) {
-      const latest = state.guesses[state.guesses.length - 1];
-      els.latestSection.classList.remove("hidden");
-      els.latestCard.replaceChildren(createGuessRow(latest, { isLatest: true }));
-    } else {
-      els.latestSection.classList.add("hidden");
-    }
-
-    // Sorted guess list
-    if (state.guesses.length > 0) {
-      els.emptyState.classList.add("hidden");
-      els.historyHeader.classList.remove("hidden");
-      const sorted = [...state.guesses].sort((a, b) => a.rank - b.rank);
-      const latestWord = state.guesses[state.guesses.length - 1].word;
-      els.guessList.replaceChildren(
-        ...sorted.map((item) =>
-          createGuessRow(item, { isLatest: item.word === latestWord })
-        )
-      );
-    } else {
-      els.emptyState.classList.remove("hidden");
-      els.historyHeader.classList.add("hidden");
-      els.guessList.replaceChildren();
-    }
-  }
-
   function highlightExistingRow(word) {
-    const safeWord = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(word) : word.replace(/[^a-z]/g, "");
+    const safeWord = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(word) : word;
     const row = els.guessList.querySelector(`.guess-row[data-word="${safeWord}"]`);
     if (!row) return;
     row.classList.remove("pulse");
@@ -262,269 +399,614 @@
     row.classList.add("pulse");
   }
 
-  function submitGuess(rawInput) {
-    if (!currentGame) return;
-    const state = getGameState(currentGame.word);
-    if (state.solved || state.gaveUp) return;
-
-    const rawClean = String(rawInput).trim().toLowerCase();
-    if (!rawClean) return;
-    if (rawClean.length > 32) {
-      setFeedback("That word is too long.", "error");
-      return;
-    }
-
-    // Try joining spaces/hyphens into a single closed compound (e.g. "fire fighter" -> "firefighter",
-    // "camp-fire" -> "campfire") and accept only if the joined form exists in our dictionary/aliases.
-    let cleaned = rawClean;
-    if (/[\s-]/.test(rawClean)) {
-      const joined = rawClean.replace(/[\s-]+/g, "");
-      if (/^[a-z]+$/.test(joined)) {
-        const joinedCanon = aliases[joined] || joined;
-        if (rankMap.has(joinedCanon)) {
-          cleaned = joined;
-        }
-      }
-    }
-
-    // Single-word validation (for non-compound multi-word phrases like "new york")
-    if (/\s/.test(cleaned)) {
-      setFeedback("Single words only — no spaces (e.g. 'miami' is fine, 'new york' is not).", "error");
-      return;
-    }
-    if (!/^[a-z]+$/.test(cleaned)) {
-      setFeedback("Letters only — no numbers, hyphens, or punctuation.", "error");
-      return;
-    }
-
-    // Stopword validation
-    if (stopwords.has(cleaned)) {
-      setFeedback(`Common filler words like "${cleaned}" don't count.`, "error");
-      return;
-    }
-
-    // Automatic inflection / compound / spelling normalization
-    const canonical = aliases[cleaned] || cleaned;
-    const wasNormalized = canonical !== rawClean;
-
-    // Dictionary / vocabulary check
-    const rank = rankMap.get(canonical);
-    if (rank === undefined) {
-      setFeedback(`"${cleaned}" isn't in the game dictionary.`, "error");
-      return;
-    }
-
-    // Duplicate check
-    const existing = state.guesses.find((g) => g.word === canonical);
-    if (existing) {
-      const msg = wasNormalized
-        ? `Normalized "${rawClean}" → "${canonical}" (already guessed, #${existing.rank.toLocaleString()}).`
-        : `You already guessed "${canonical}" (#${existing.rank.toLocaleString()}).`;
-      setFeedback(msg, "info");
-      highlightExistingRow(canonical);
-      return;
-    }
-
-    // Record valid guess under canonical base word
-    state.guesses.push({ word: canonical, rank, isHint: false });
-    if (rank === 1) {
-      state.solved = true;
-      setFeedback(wasNormalized ? `Normalized "${rawClean}" → "${canonical}".` : "");
-    } else if (wasNormalized) {
-      setFeedback(`Normalized "${rawClean}" → "${canonical}" (#${rank.toLocaleString()}).`, "info");
-    } else if (rank <= 10) {
-      setFeedback(`So close! "${canonical}" is #${rank}.`, "info");
-    } else {
-      setFeedback("");
-    }
-
-    persistStore();
-    render();
+  function renderEmptyInfoText(totalWords) {
+    const tr = t();
+    els.emptyMain.replaceChildren();
+    els.emptyMain.appendChild(document.createTextNode(tr.emptyMainPrefix));
+    const b1 = document.createElement("strong");
+    b1.textContent = "#1";
+    els.emptyMain.appendChild(b1);
+    els.emptyMain.appendChild(document.createTextNode(tr.emptyMainMid));
+    const b2 = document.createElement("strong");
+    b2.textContent = `#${(totalWords || 18000).toLocaleString()}`;
+    els.emptyMain.appendChild(b2);
+    els.emptyMain.appendChild(document.createTextNode("."));
+    els.emptySub.textContent = tr.emptySub;
   }
 
-  function giveHint() {
-    if (!currentGame) return;
-    const state = getGameState(currentGame.word);
-    if (state.solved || state.gaveUp) return;
-
-    const guessedWords = new Set(state.guesses.map((g) => g.word));
-    const bestRank =
-      state.guesses.length > 0
-        ? Math.min(...state.guesses.map((g) => g.rank))
-        : 600;
-
-    // Pick a hint roughly halfway between current best rank and #1 (minimum rank #2)
-    let targetRank = Math.max(2, Math.floor(bestRank / 2));
-    if (bestRank <= 2) {
-      setFeedback("You're already at #2 — the secret word is right next to it!", "info");
-      return;
+  function renderInfoModalContent() {
+    const tr = t();
+    els.infoTitle.textContent = tr.infoTitle;
+    els.infoBody.replaceChildren();
+    for (const pText of tr.infoParagraphs) {
+      const p = document.createElement("p");
+      p.textContent = pText;
+      els.infoBody.appendChild(p);
     }
-
-    // Find nearest unguessed, clean, non-giveaway hint around targetRank
-    const targetWord = currentGame.word;
-    const targetVocabIdx = currentRankOrder[0];
-    const targetIsProper = properIndices.has(targetVocabIdx);
-
-    function isGiveawayDerivative(candidateWord, rank) {
-      if (rank > 60) return false;
-      if (targetWord.length >= 4 && (candidateWord.startsWith(targetWord) || candidateWord.endsWith(targetWord))) {
-        return true;
-      }
-      if (candidateWord.length >= 4 && (targetWord.startsWith(candidateWord) || targetWord.endsWith(candidateWord))) {
-        return true;
-      }
-      return false;
+    const h3 = document.createElement("h3");
+    h3.textContent = tr.infoRulesTitle;
+    els.infoBody.appendChild(h3);
+    const ul = document.createElement("ul");
+    for (const rText of tr.infoRules) {
+      const li = document.createElement("li");
+      li.textContent = rText;
+      ul.appendChild(li);
     }
-
-    let chosenIdx = -1;
-    for (let offset = 0; offset < currentRankOrder.length; offset++) {
-      for (const candidateRank of [targetRank - offset, targetRank + offset]) {
-        if (candidateRank >= 2 && candidateRank <= currentRankOrder.length) {
-          const vIdx = currentRankOrder[candidateRank - 1];
-          const w = vocab[vIdx];
-          if (
-            !guessedWords.has(w) &&
-            !hintBlocked.has(vIdx) &&
-            (targetIsProper || !properIndices.has(vIdx)) &&
-            !isGiveawayDerivative(w, candidateRank)
-          ) {
-            chosenIdx = candidateRank;
-            break;
-          }
-        }
-      }
-      if (chosenIdx !== -1) break;
-    }
-
-    if (chosenIdx === -1) return;
-    const hintWord = vocab[currentRankOrder[chosenIdx - 1]];
-    state.guesses.push({ word: hintWord, rank: chosenIdx, isHint: true });
-    state.hints += 1;
-    setFeedback(`Hint revealed: "${hintWord}" (#${chosenIdx.toLocaleString()}).`, "info");
-    persistStore();
-    render();
+    els.infoBody.appendChild(ul);
   }
 
-  function giveUp() {
-    if (!currentGame) return;
-    const state = getGameState(currentGame.word);
-    if (state.solved || state.gaveUp) return;
-
-    state.gaveUp = true;
-    if (!state.guesses.some((g) => g.rank === 1)) {
-      state.guesses.push({ word: currentGame.word, rank: 1, isHint: true });
-    }
-    setFeedback("");
-    persistStore();
-    render();
-  }
-
-  async function loadGame(gameWordOrId) {
-    const gameMeta =
-      manifest.games.find((g) => g.word === gameWordOrId || g.id === gameWordOrId) ||
-      manifest.games[0];
-    setFeedback("Loading puzzle...");
-    const resp = await fetch(`data/rankings/${gameMeta.word}.json`);
-    if (!resp.ok) {
-      setFeedback("Failed to load puzzle data.", "error");
-      return;
-    }
-    const data = await resp.json();
-
-    // Refuse to load a ranking file whose vocabHash does not match manifest.json
-    if (
-      !data ||
-      data.vocabHash !== manifest.vocabHash ||
-      !Array.isArray(data.ranks) ||
-      data.ranks.length !== vocab.length
-    ) {
-      setFeedback("Puzzle data is out of sync with the dictionary (hash mismatch).", "error");
-      return;
-    }
-
-    currentGame = gameMeta;
-    currentRankOrder = data.ranks;
-
-    // Build fast O(1) lookup map: word -> 1-based rank
-    rankMap = new Map();
-    for (let i = 0; i < currentRankOrder.length; i++) {
-      rankMap.set(vocab[currentRankOrder[i]], i + 1);
-    }
-
-    savedStore.activeWord = gameMeta.word;
-    persistStore();
-    setFeedback("");
-    render();
-    els.guessInput.value = "";
-    const st = getGameState(gameMeta.word);
-    if (!st.solved && !st.gaveUp) {
-      els.guessInput.focus();
-    }
-  }
-
-  function openModal(modalEl) {
-    modalEl.classList.remove("hidden");
-  }
-
-  function closeModal(modalEl) {
-    modalEl.classList.add("hidden");
-  }
-
-  function renderGamePicker() {
-    els.gameGrid.replaceChildren();
-    for (const g of manifest.games) {
-      const st = savedStore.games[g.word];
-      const tile = document.createElement("button");
-      tile.className = "game-tile";
-      tile.textContent = `#${g.id}`;
-      if (currentGame && currentGame.word === g.word) tile.classList.add("active");
-      if (st && st.solved) tile.classList.add("solved");
-      tile.addEventListener("click", () => {
-        closeModal(els.pickerModal);
-        loadGame(g.word);
-      });
-      els.gameGrid.appendChild(tile);
-    }
-  }
-
-  function pickNextGame() {
-    const unplayed = manifest.games.filter((g) => {
-      const st = savedStore.games[g.word];
-      return g.word !== currentGame?.word && (!st || (!st.solved && !st.gaveUp));
+  function applyStaticLabels() {
+    const tr = t();
+    document.documentElement.lang = currentLang;
+    els.langSwitch.querySelectorAll(".lang-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.lang === currentLang);
     });
-    const pool = unplayed.length > 0 ? unplayed : manifest.games.filter((g) => g.word !== currentGame?.word);
-    const next = pool[Math.floor(Math.random() * pool.length)] || manifest.games[0];
-    loadGame(next.word);
+
+    els.btnHint.textContent = tr.hint;
+    els.btnMode.textContent = currentMode === "daily" ? tr.practiceBtn : tr.dailyBtn;
+    els.btnGiveUp.textContent = tr.giveUp;
+    els.btnAccount.textContent = currentUser ? `@${currentUser.username}` : tr.signIn;
+
+    els.lblGuesses.textContent = tr.guesses;
+    els.lblHints.textContent = tr.hints;
+    els.lblBest.textContent = tr.best;
+    els.guessInput.placeholder = tr.placeholder;
+    els.btnSubmit.textContent = tr.guessBtn;
+    els.lblClosestTo.textContent = tr.closestTo;
+    els.btnWinLeaderboard.textContent = tr.leaderboard;
+    els.btnNextGame.textContent = tr.nextPractice;
+    els.lblLatest.textContent = tr.latest;
+    els.lblAllGuesses.textContent = tr.allGuesses;
+
+    els.pickerTitle.textContent = tr.pickerTitle;
+    els.btnGoDaily.textContent = tr.playDaily;
+    els.btnRandomGame.textContent = tr.randomPractice;
+    els.lblPracticeGrid.textContent = tr.practiceGrid;
+
+    els.lbTitle.textContent = tr.lbTitle;
+    els.tabLbDaily.textContent = tr.lbDailyTab;
+    els.tabLbStreaks.textContent = tr.lbStreaksTab;
+    els.lblLbPrompt.textContent = tr.lbPrompt;
+    els.btnLbSignin.textContent = tr.signIn;
+
+    els.accountTitle.textContent = tr.accountTitle;
+    els.tabAuthLogin.textContent = tr.signIn;
+    els.tabAuthRegister.textContent = tr.createAccount;
+    els.lblUsername.textContent = tr.username;
+    els.lblEmail.textContent = tr.emailOpt;
+    els.lblPassword.textContent = tr.password;
+    els.btnAuthSubmit.textContent = authTab === "login" ? tr.signIn : tr.createAccount;
+    els.lblAuthNote.textContent = tr.authNote;
+    els.btnLogout.textContent = tr.signOut;
+    els.profileLangLabel.textContent = tr.statsLangSub;
+    els.lblStStreak.textContent = tr.stStreak;
+    els.lblStBestStreak.textContent = tr.stBestStreak;
+    els.lblStDaily.textContent = tr.stDaily;
+    els.lblStTotal.textContent = tr.stTotal;
+    els.lblStBestG.textContent = tr.stBestG;
+    els.lblStAvgG.textContent = tr.stAvgG;
+
+    renderInfoModalContent();
   }
 
-  // Event wiring
+  function render() {
+    applyStaticLabels();
+    if (!currentPuzzle) return;
+
+    const tr = t();
+    const p = currentPuzzle;
+    const finished = p.status !== "IN_PROGRESS";
+
+    els.gamePill.textContent =
+      p.mode === "daily" ? tr.dailyPill(p.number) : tr.practicePill(p.number);
+
+    renderEmptyInfoText(p.totalWords);
+    els.vocabNote.textContent = tr.outOf(p.totalWords);
+
+    els.statGuesses.textContent = p.guessesCount.toLocaleString();
+    els.statHints.textContent = p.hintsUsed.toLocaleString();
+    els.statBest.textContent = p.bestRank ? `#${p.bestRank.toLocaleString()}` : "—";
+
+    els.guessInput.disabled = finished || busy;
+    els.btnSubmit.disabled = finished || busy;
+    els.btnHint.disabled = finished || busy;
+    els.btnGiveUp.disabled = finished || busy;
+
+    if (finished && p.secretWord) {
+      els.winBanner.classList.remove("hidden");
+      els.winBanner.classList.toggle("gave-up", p.status === "GAVE_UP");
+      els.winWord.textContent = p.secretWord;
+      els.btnWinLeaderboard.classList.toggle("hidden", p.mode !== "daily");
+
+      if (p.status === "SOLVED") {
+        els.winTitle.textContent = tr.winTitle(p.secretWord);
+        els.winSubtitle.textContent = tr.winSub(p.guessesCount, p.hintsUsed);
+      } else {
+        els.winTitle.textContent = tr.gaveUpTitle(p.secretWord);
+        els.winSubtitle.textContent = tr.gaveUpSub(p.guessesCount);
+      }
+
+      els.winTopWords.replaceChildren();
+      for (const cw of p.topClosest || []) {
+        const chip = document.createElement("span");
+        chip.className = "chip";
+        const wSpan = document.createElement("span");
+        wSpan.textContent = cw.word;
+        const rSpan = document.createElement("span");
+        rSpan.className = "chip-rank";
+        rSpan.textContent = `#${cw.rank}`;
+        chip.appendChild(wSpan);
+        chip.appendChild(rSpan);
+        els.winTopWords.appendChild(chip);
+      }
+    } else {
+      els.winBanner.classList.add("hidden");
+    }
+
+    const guesses = p.guesses || [];
+    if (guesses.length > 0) {
+      const latest = guesses[guesses.length - 1];
+      els.latestSection.classList.remove("hidden");
+      els.latestCard.replaceChildren(createGuessRow(latest, p.totalWords, { isLatest: true }));
+
+      els.emptyState.classList.add("hidden");
+      els.historyHeader.classList.remove("hidden");
+      const sorted = [...guesses].sort((a, b) => a.rank - b.rank);
+      els.guessList.replaceChildren(
+        ...sorted.map((item) =>
+          createGuessRow(item, p.totalWords, { isLatest: item.word === latest.word })
+        )
+      );
+    } else {
+      els.latestSection.classList.add("hidden");
+      els.emptyState.classList.remove("hidden");
+      els.historyHeader.classList.add("hidden");
+      els.guessList.replaceChildren();
+    }
+  }
+
+  async function loadActivePuzzle() {
+    setFeedback("");
+    try {
+      if (currentMode === "daily") {
+        currentPuzzle = await apiFetch(`/api/v1/puzzles/${currentLang}/daily`);
+      } else {
+        currentPuzzle = await apiFetch(
+          `/api/v1/puzzles/${currentLang}/practice/${currentPracticeNum}`
+        );
+      }
+      render();
+      els.guessInput.value = "";
+      if (currentPuzzle.status === "IN_PROGRESS") {
+        els.guessInput.focus();
+      }
+    } catch (err) {
+      setFeedback(err.message || "Could not load puzzle.", "error");
+    }
+  }
+
+  async function submitGuess(rawInput) {
+    if (!currentPuzzle || busy || currentPuzzle.status !== "IN_PROGRESS") return;
+    const cleaned = String(rawInput).trim();
+    if (!cleaned) return;
+
+    busy = true;
+    try {
+      const isDaily = currentPuzzle.mode === "daily";
+      const res = await apiFetch(
+        `/api/v1/puzzles/${currentPuzzle.puzzleId}/guess?daily=${isDaily}`,
+        {
+          method: "POST",
+          body: JSON.stringify({ word: cleaned }),
+        }
+      );
+      currentPuzzle = res.puzzle;
+      const tr = t();
+
+      if (res.alreadyGuessed) {
+        setFeedback(
+          res.normalizedFrom
+            ? tr.normalizedAlready(res.normalizedFrom, res.word, res.rank)
+            : tr.alreadyGuessed(res.word, res.rank),
+          "info"
+        );
+        render();
+        highlightExistingRow(res.word);
+        return;
+      }
+
+      if (res.rank === 1) {
+        setFeedback(
+          res.normalizedFrom ? tr.normalizedWin(res.normalizedFrom, res.word) : "",
+          "info"
+        );
+      } else if (res.normalizedFrom) {
+        setFeedback(tr.normalizedGuess(res.normalizedFrom, res.word, res.rank), "info");
+      } else if (res.rank <= 10) {
+        setFeedback(tr.soClose(res.word, res.rank), "info");
+      } else {
+        setFeedback("");
+      }
+    } catch (err) {
+      setFeedback(err.message, "error");
+    } finally {
+      busy = false;
+      render();
+      if (currentPuzzle && currentPuzzle.status === "IN_PROGRESS") {
+        els.guessInput.focus();
+      }
+    }
+  }
+
+  async function requestHint() {
+    if (!currentPuzzle || busy || currentPuzzle.status !== "IN_PROGRESS") return;
+    busy = true;
+    try {
+      const isDaily = currentPuzzle.mode === "daily";
+      const res = await apiFetch(
+        `/api/v1/puzzles/${currentPuzzle.puzzleId}/hint?daily=${isDaily}`,
+        { method: "POST" }
+      );
+      currentPuzzle = res.puzzle;
+      setFeedback(t().hintRevealed(res.word, res.rank), "info");
+    } catch (err) {
+      setFeedback(err.message, "error");
+    } finally {
+      busy = false;
+      render();
+    }
+  }
+
+  async function giveUp() {
+    if (!currentPuzzle || busy || currentPuzzle.status !== "IN_PROGRESS") return;
+    busy = true;
+    try {
+      const isDaily = currentPuzzle.mode === "daily";
+      currentPuzzle = await apiFetch(
+        `/api/v1/puzzles/${currentPuzzle.puzzleId}/give-up?daily=${isDaily}`,
+        { method: "POST" }
+      );
+      setFeedback("");
+    } catch (err) {
+      setFeedback(err.message, "error");
+    } finally {
+      busy = false;
+      render();
+    }
+  }
+
+  // Modals
+  function openModal(el) {
+    el.classList.remove("hidden");
+  }
+
+  function closeModal(el) {
+    el.classList.add("hidden");
+  }
+
+  async function openModePicker() {
+    els.gameGrid.replaceChildren();
+    openModal(els.pickerModal);
+    try {
+      const data = await apiFetch(`/api/v1/puzzles/${currentLang}/practice`);
+      practiceCatalog = data.puzzles || [];
+      els.gameGrid.replaceChildren();
+      for (const item of practiceCatalog) {
+        const tile = document.createElement("button");
+        tile.type = "button";
+        tile.className = "game-tile";
+        tile.textContent = `#${item.number}`;
+        if (currentMode === "practice" && currentPracticeNum === item.number) {
+          tile.classList.add("active");
+        }
+        if (item.status === "SOLVED") {
+          tile.classList.add("solved");
+        }
+        tile.addEventListener("click", () => {
+          closeModal(els.pickerModal);
+          currentMode = "practice";
+          currentPracticeNum = item.number;
+          savePrefs();
+          loadActivePuzzle();
+        });
+        els.gameGrid.appendChild(tile);
+      }
+    } catch (err) {
+      setFeedback(err.message, "error");
+    }
+  }
+
+  async function switchToRandomPractice() {
+    try {
+      const data = await apiFetch(`/api/v1/puzzles/${currentLang}/practice`);
+      practiceCatalog = data.puzzles || [];
+      const unplayed = practiceCatalog.filter(
+        (p) => !p.status && p.number !== currentPracticeNum
+      );
+      const pool = unplayed.length > 0 ? unplayed : practiceCatalog;
+      if (pool.length > 0) {
+        const chosen = pool[Math.floor(Math.random() * pool.length)];
+        currentMode = "practice";
+        currentPracticeNum = chosen.number;
+        savePrefs();
+        await loadActivePuzzle();
+      }
+    } catch (err) {
+      setFeedback(err.message, "error");
+    }
+  }
+
+  function formatDuration(ms) {
+    const totalSec = Math.max(1, Math.round((ms || 0) / 1000));
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return m > 0 ? `${m}m ${s}s` : `${s}s`;
+  }
+
+  async function renderLeaderboard() {
+    const tr = t();
+    els.tabLbDaily.classList.toggle("active", lbTab === "daily");
+    els.tabLbStreaks.classList.toggle("active", lbTab === "streaks");
+    els.lbPrompt.classList.toggle("hidden", Boolean(currentUser));
+    els.lbContent.replaceChildren();
+    els.lbMeta.textContent = "";
+
+    try {
+      if (lbTab === "daily") {
+        const data = await apiFetch(`/api/v1/leaderboards/${currentLang}/daily`);
+        els.lbMeta.textContent = `${tr.dailyPill(data.dayNumber)} · ${data.puzzleDate}`;
+        if (!data.entries || data.entries.length === 0) {
+          const empty = document.createElement("div");
+          empty.className = "lb-empty";
+          empty.textContent = tr.lbEmpty;
+          els.lbContent.appendChild(empty);
+          return;
+        }
+        const table = document.createElement("table");
+        table.className = "lb-table";
+        const thead = document.createElement("thead");
+        const hr = document.createElement("tr");
+        for (const col of [tr.colRank, tr.colPlayer, tr.colGuesses, tr.colHints, tr.colTime]) {
+          const th = document.createElement("th");
+          th.textContent = col;
+          hr.appendChild(th);
+        }
+        thead.appendChild(hr);
+        table.appendChild(thead);
+
+        const tbody = document.createElement("tbody");
+        for (const row of data.entries) {
+          const rEl = document.createElement("tr");
+          if (row.isCurrentUser) rEl.classList.add("is-me");
+          for (const val of [
+            `#${row.position}`,
+            row.username,
+            String(row.guessesCount),
+            String(row.hintsUsed),
+            formatDuration(row.durationMs),
+          ]) {
+            const td = document.createElement("td");
+            td.textContent = val;
+            rEl.appendChild(td);
+          }
+          tbody.appendChild(rEl);
+        }
+        table.appendChild(tbody);
+        els.lbContent.appendChild(table);
+      } else {
+        const entries = await apiFetch(`/api/v1/leaderboards/${currentLang}/streaks`);
+        if (!entries || entries.length === 0) {
+          const empty = document.createElement("div");
+          empty.className = "lb-empty";
+          empty.textContent = tr.lbEmpty;
+          els.lbContent.appendChild(empty);
+          return;
+        }
+        const table = document.createElement("table");
+        table.className = "lb-table";
+        const thead = document.createElement("thead");
+        const hr = document.createElement("tr");
+        for (const col of [tr.colRank, tr.colPlayer, tr.colWins, tr.colAvg]) {
+          const th = document.createElement("th");
+          th.textContent = col;
+          hr.appendChild(th);
+        }
+        thead.appendChild(hr);
+        table.appendChild(thead);
+
+        const tbody = document.createElement("tbody");
+        for (const row of entries) {
+          const rEl = document.createElement("tr");
+          if (row.isCurrentUser) rEl.classList.add("is-me");
+          for (const val of [
+            `#${row.position}`,
+            row.username,
+            String(row.totalDailySolved),
+            String(row.avgGuesses),
+          ]) {
+            const td = document.createElement("td");
+            td.textContent = val;
+            rEl.appendChild(td);
+          }
+          tbody.appendChild(rEl);
+        }
+        table.appendChild(tbody);
+        els.lbContent.appendChild(table);
+      }
+    } catch (err) {
+      const empty = document.createElement("div");
+      empty.className = "lb-empty";
+      empty.textContent = err.message;
+      els.lbContent.appendChild(empty);
+    }
+  }
+
+  async function openAccountModal() {
+    els.authError.textContent = "";
+    if (currentUser) {
+      els.authGuestView.classList.add("hidden");
+      els.authUserView.classList.remove("hidden");
+      els.profileUsername.textContent = `@${currentUser.username}`;
+      openModal(els.accountModal);
+      try {
+        const stats = await apiFetch(`/api/v1/users/me/stats?lang=${currentLang}`);
+        els.stStreak.textContent = String(stats.currentStreak);
+        els.stBestStreak.textContent = String(stats.bestStreak);
+        els.stDailySolved.textContent = String(stats.dailySolved);
+        els.stTotalSolved.textContent = String(stats.totalSolved);
+        els.stBestGuess.textContent = stats.bestGuessCount != null ? String(stats.bestGuessCount) : "—";
+        els.stAvgGuess.textContent = stats.avgGuesses != null ? String(stats.avgGuesses) : "—";
+      } catch (_) {}
+    } else {
+      els.authUserView.classList.add("hidden");
+      els.authGuestView.classList.remove("hidden");
+      syncAuthTabs();
+      openModal(els.accountModal);
+      els.authUsername.focus();
+    }
+  }
+
+  function syncAuthTabs() {
+    const tr = t();
+    els.tabAuthLogin.classList.toggle("active", authTab === "login");
+    els.tabAuthRegister.classList.toggle("active", authTab === "register");
+    els.fieldEmail.classList.toggle("hidden", authTab !== "register");
+    els.authPassword.autocomplete = authTab === "login" ? "current-password" : "new-password";
+    els.btnAuthSubmit.textContent = authTab === "login" ? tr.signIn : tr.createAccount;
+    els.authError.textContent = "";
+  }
+
+  // Event listeners
   els.guessForm.addEventListener("submit", (e) => {
     e.preventDefault();
-    submitGuess(els.guessInput.value);
+    const val = els.guessInput.value;
     els.guessInput.value = "";
-    els.guessInput.focus();
+    submitGuess(val);
   });
 
-  els.btnHint.addEventListener("click", giveHint);
+  els.btnHint.addEventListener("click", requestHint);
   els.btnGiveUp.addEventListener("click", giveUp);
-  els.btnNextGame.addEventListener("click", pickNextGame);
 
-  els.btnNew.addEventListener("click", () => {
-    renderGamePicker();
-    openModal(els.pickerModal);
+  els.langSwitch.querySelectorAll(".lang-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nextLang = btn.dataset.lang;
+      if (nextLang && nextLang !== currentLang) {
+        currentLang = nextLang;
+        currentPracticeNum = 1;
+        savePrefs();
+        applyStaticLabels();
+        loadActivePuzzle();
+      }
+    });
+  });
+
+  els.gamePill.addEventListener("click", openModePicker);
+
+  els.btnMode.addEventListener("click", () => {
+    if (currentMode === "daily") {
+      openModePicker();
+    } else {
+      currentMode = "daily";
+      savePrefs();
+      loadActivePuzzle();
+    }
+  });
+
+  els.btnGoDaily.addEventListener("click", () => {
+    closeModal(els.pickerModal);
+    currentMode = "daily";
+    savePrefs();
+    loadActivePuzzle();
   });
 
   els.btnRandomGame.addEventListener("click", () => {
     closeModal(els.pickerModal);
-    pickNextGame();
+    switchToRandomPractice();
   });
 
-  els.btnInfo.addEventListener("click", () => openModal(els.infoModal));
+  els.btnNextGame.addEventListener("click", switchToRandomPractice);
+
+  els.btnLeaderboard.addEventListener("click", () => {
+    openModal(els.lbModal);
+    renderLeaderboard();
+  });
+
+  els.btnWinLeaderboard.addEventListener("click", () => {
+    openModal(els.lbModal);
+    renderLeaderboard();
+  });
+
+  els.tabLbDaily.addEventListener("click", () => {
+    lbTab = "daily";
+    renderLeaderboard();
+  });
+
+  els.tabLbStreaks.addEventListener("click", () => {
+    lbTab = "streaks";
+    renderLeaderboard();
+  });
+
+  els.btnLbSignin.addEventListener("click", () => {
+    closeModal(els.lbModal);
+    openAccountModal();
+  });
+
+  els.btnAccount.addEventListener("click", openAccountModal);
+
+  els.tabAuthLogin.addEventListener("click", () => {
+    authTab = "login";
+    syncAuthTabs();
+  });
+
+  els.tabAuthRegister.addEventListener("click", () => {
+    authTab = "register";
+    syncAuthTabs();
+  });
+
+  els.authForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    els.authError.textContent = "";
+    const username = els.authUsername.value.trim();
+    const password = els.authPassword.value;
+    const email = els.authEmail.value.trim();
+    const endpoint = authTab === "login" ? "/api/v1/auth/login" : "/api/v1/auth/register";
+    const payload =
+      authTab === "login"
+        ? { username, password }
+        : { username, email: email || null, password };
+
+    try {
+      const res = await apiFetch(endpoint, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      currentUser = res.user;
+      els.authPassword.value = "";
+      closeModal(els.accountModal);
+      setFeedback(t().claimedToast(res.claimedAttempts || 0), "info");
+      await loadActivePuzzle();
+    } catch (err) {
+      els.authError.textContent = err.message;
+    }
+  });
+
+  els.btnLogout.addEventListener("click", async () => {
+    try {
+      await apiFetch("/api/v1/auth/logout", { method: "POST" });
+    } catch (_) {}
+    currentUser = null;
+    closeModal(els.accountModal);
+    await loadActivePuzzle();
+  });
+
+  els.btnInfo.addEventListener("click", () => {
+    renderInfoModalContent();
+    openModal(els.infoModal);
+  });
 
   function applyTheme(theme) {
     document.documentElement.setAttribute("data-theme", theme);
     els.btnTheme.textContent = theme === "dark" ? "☀" : "☾";
-    els.btnTheme.title = theme === "dark" ? "Switch to light mode" : "Switch to dark mode";
     try {
       localStorage.setItem(THEME_KEY, theme);
     } catch (_) {}
@@ -546,32 +1028,50 @@
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       closeModal(els.pickerModal);
+      closeModal(els.lbModal);
+      closeModal(els.accountModal);
       closeModal(els.infoModal);
     }
   });
 
-  // Bootstrap
+  // Bootstrap (with automatic cold-start wake-up retries for free-tier container sleep)
   async function init() {
-    try {
-      const [manifestRes, vocabRes, swRes, aliasRes, hintRes] = await Promise.all([
-        fetch("data/manifest.json"),
-        fetch("data/vocab.json"),
-        fetch("data/stopwords.json"),
-        fetch("data/aliases.json"),
-        fetch("data/hint_meta.json"),
-      ]);
-      manifest = await manifestRes.json();
-      vocab = await vocabRes.json();
-      stopwords = new Set(await swRes.json());
-      aliases = await aliasRes.json();
-      const hintMeta = await hintRes.json();
-      hintBlocked = new Set(hintMeta.blocked || []);
-      properIndices = new Set(hintMeta.proper || []);
-      await loadGame(savedStore.activeWord || manifest.games[0].word);
-    } catch (err) {
-      console.error(err);
-      setFeedback("Could not load game data. Make sure you're running via serve.py.", "error");
+    applyStaticLabels();
+    const wakeMsg =
+      currentLang === "ka"
+        ? "სერვერი იღვიძებს — გთხოვთ დაიცადოთ ~20 წამი..."
+        : "Waking up game server — takes ~20s after idle…";
+    const wakeTimer = setTimeout(() => {
+      setFeedback(wakeMsg, "info");
+    }, 2200);
+
+    let lastErr = null;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try {
+        const meRes = await apiFetch("/api/v1/auth/me");
+        clearTimeout(wakeTimer);
+        if (meRes && meRes.authenticated) {
+          currentUser = meRes.user;
+        }
+        setFeedback("", "");
+        await loadActivePuzzle();
+        return;
+      } catch (err) {
+        lastErr = err;
+        const transient = !err.status || err.status === 502 || err.status === 503 || err.status === 504;
+        if (!transient || attempt === 5) break;
+        setFeedback(wakeMsg, "info");
+        await new Promise((r) => setTimeout(r, 4500));
+      }
     }
+    clearTimeout(wakeTimer);
+    console.error(lastErr);
+    setFeedback(
+      currentLang === "ka"
+        ? "სერვერთან დაკავშირება ვერ მოხერხდა — სცადეთ გვერდის განახლება."
+        : "Game server unavailable — please refresh in a moment.",
+      "error"
+    );
   }
 
   init();

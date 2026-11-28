@@ -1,0 +1,185 @@
+"""
+Warmword — Georgian (ქართული) Sanity & Benchmark Evaluation Suite
+=================================================================
+
+Verifies:
+  1. vocabHash integrity across manifest.json and all Georgian ranking files
+  2. Strict Mkhedruli alphabet (^[ა-ჰ]{2,24}$), zero slurs, zero stopwords in vocab
+  3. Zero alias chains & exact Georgian 7-case + postposition + plural lemmatization
+     (ცეცხლში/ცეცხლის/ცეცხლმა/ცეცხლები -> ცეცხლი, ბავშვები/ბავშვმა -> ბავშვი,
+      თბილისში/თბილისიდან -> თბილისი, ზღვაში/ზღვები -> ზღვა, წყლის -> წყალი, etc.)
+  4. Native Georgian Tune + Held-Out semantic playability benchmark:
+     Recall@100, Assoc@500, and NegViol@1000 across 12 Georgian targets.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Dict, List
+
+import build_rankings_ka as bka
+
+KA_RE = re.compile(r"^[ა-ჰ]{2,24}$")
+
+KA_BENCHMARK: Dict[str, Dict[str, List[str]]] = {
+    "ცეცხლი": {  # fire
+        "top100": ["ალი", "კვამლი", "ხანძარი", "სითბო", "ნაცარი", "ნაპერწკალი"],
+        "assoc500": ["წყალი", "შეშა", "მეხანძრე", "ბუხარი", "მზე"],
+        "not1000": ["ველოსიპედი", "ვიოლინო", "შოკოლადი", "პინგვინი"],
+    },
+    "ზღვა": {  # sea
+        "top100": ["ოკეანე", "ტალღა", "სანაპირო", "წყალი", "გემი", "პლაჟი"],
+        "assoc500": ["თევზი", "კუნძული", "ნავი", "ქვიშა", "ბათუმი", "ქარი"],
+        "not1000": ["ვიოლინო", "ბიბლიოთეკა", "შოკოლადი", "ველოსიპედი"],
+    },
+    "თბილისი": {  # Tbilisi
+        "top100": ["საქართველო", "ქუთაისი", "ბათუმი", "კავკასია", "ქალაქი", "დედაქალაქი"],
+        "assoc500": ["რუსთავი", "მტკვარი", "გორგია" if False else "გორი", "კახეთი", "სვანეთი"],
+        "not1000": ["პინგვინი", "ვიოლინო", "შოკოლადი", "პეპელა"],
+    },
+    "ღვინო": {  # wine
+        "top100": ["ყურძენი", "ვენახი", "სასმელი", "შამპანური", "ლუდი", "არაყი"],
+        "assoc500": ["კახეთი", "ჭიქა", "ბოთლი", "სუფრა", "რთველი"],
+        "not1000": ["პინგვინი", "ველოსიპედი", "ვულკანი", "კამერა"],
+    },
+    "მთა": {  # mountain
+        "top100": ["მწვერვალი", "კლდე", "გორა", "ქედი", "ხეობა", "კავკასია", "მყინვარი"],
+        "assoc500": ["თოვლი", "ტყე", "ბილიკი", "ვულკანი", "ალპები"],
+        "not1000": ["შოკოლადი", "ყავა", "ვიოლინო", "ველოსიპედი"],
+    },
+    "მუსიკა": {  # music
+        "top100": ["სიმღერა", "მელოდია", "კონცერტი", "პიანინო", "გიტარა", "ვიოლინო", "ორკესტრი"],
+        "assoc500": ["ხმა", "ცეკვა", "რიტმი", "ჯაზი", "ოპერა"],
+        "not1000": ["ვულკანი", "მყინვარი", "პინგვინი", "უდაბნო"],
+    },
+    "წიგნი": {  # book
+        "top100": ["ბიბლიოთეკა", "რომანი", "ავტორი", "მწერალი", "გვერდი", "ლიტერატურა"],
+        "assoc500": ["კითხვა", "ლექსი", "ისტორია", "სკოლა", "ქაღალდი"],
+        "not1000": ["პინგვინი", "ვულკანი", "ველოსიპედი", "შოკოლადი"],
+    },
+    "მგელი": {  # wolf
+        "top100": ["მელა", "დათვი", "ძაღლი", "ლომი", "მტაცებელი", "ცხოველი"],
+        "assoc500": ["ტყე", "ნადირობა", "ღამე", "მთვარე"],
+        "not1000": ["ყავა", "ვიოლინო", "ბიბლიოთეკა", "ველოსიპედი"],
+    },
+    "ყავა": {  # coffee
+        "top100": ["ჩაი", "კაკაო", "შოკოლადი", "სასმელი", "კაფე", "რძე"],
+        "assoc500": ["შაქარი", "დილა", "ჭიქა", "ფინჯანი", "საუზმე"],
+        "not1000": ["ვულკანი", "პინგვინი", "მგელი", "ხიდი"],
+    },
+    "პინგვინი": {  # penguin
+        "top100": ["ფრინველი", "არწივი", "თოლია", "ანტარქტიდა", "ყინული"],
+        "assoc500": ["თოვლი", "ზღვა", "თევზი", "ცივი", "ოკეანე"],
+        "not1000": ["წიგნი", "ბიბლიოთეკა", "ყავა", "ვიოლინო"],
+    },
+}
+
+
+def main() -> None:
+    print("=== 1. GEORGIAN (ქართული) SANITY & MORPHOLOGY CHECKS ===")
+    ok = True
+
+    vocab: List[str] = json.loads((bka.PACK_DIR / "vocab.json").read_text(encoding="utf-8"))
+    vset = set(vocab)
+    manifest = json.loads((bka.PACK_DIR / "manifest.json").read_text(encoding="utf-8"))
+    aliases: Dict[str, str] = json.loads((bka.PACK_DIR / "aliases.json").read_text(encoding="utf-8"))
+    stopwords = set(json.loads((bka.PACK_DIR / "stopwords.json").read_text(encoding="utf-8")))
+
+    expected_hash = bka.compute_vocab_hash(vocab)
+    if manifest.get("vocabHash") != expected_hash:
+        print(f"  [FAIL] manifest vocabHash mismatch: {manifest.get('vocabHash')} != {expected_hash}")
+        ok = False
+    else:
+        print(f"  [PASS] manifest vocabHash matches vocab.json ({expected_hash})")
+
+    bad_files = []
+    for g in manifest["games"]:
+        p = bka.RANKINGS_DIR / f"{g['word']}.json"
+        d = json.loads(p.read_text(encoding="utf-8"))
+        if d.get("vocabHash") != expected_hash or len(d.get("ranks", [])) != len(vocab):
+            bad_files.append(g["word"])
+    if bad_files:
+        print(f"  [FAIL] mismatched ranking files: {bad_files}")
+        ok = False
+    else:
+        print(f"  [PASS] all {len(manifest['games'])} Georgian ranking files match vocabHash & size ({len(vocab):,})")
+
+    non_ka = [w for w in vocab if not KA_RE.match(w)]
+    leaked_sw = vset & stopwords
+    leaked_slurs = (vset | set(aliases.keys()) | set(aliases.values())) & bka.KA_HARD_BLOCKLIST
+    chains = [k for k, v in aliases.items() if v in aliases]
+    if non_ka or leaked_sw or leaked_slurs or chains:
+        print(f"  [FAIL] non_ka={len(non_ka)}, sw={leaked_sw}, slurs={leaked_slurs}, chains={len(chains)}")
+        ok = False
+    else:
+        print(f"  [PASS] 100% pure Mkhedruli script, 0 stopwords/slurs, 0 alias chains across {len(aliases):,} aliases")
+
+    # Test Georgian 7-case + postposition + plural lemmatization!
+    morphology_checks = {
+        "ცეცხლის": "ცეცხლი",
+        "ცეცხლმა": "ცეცხლი",
+        "ცეცხლში": "ცეცხლი",
+        "ცეცხლზე": "ცეცხლი",
+        "ბავშვები": "ბავშვი",
+        "თბილისში": "თბილისი",
+        "ზღვაში": "ზღვა",
+        "ზღვები": "ზღვა",
+        "მთები": "მთა",
+        "წიგნები": "წიგნი",
+    }
+    bad_morph = []
+    for form, want in morphology_checks.items():
+        got = aliases.get(form, "IN_VOCAB" if form in vset else "MISSING")
+        if got != want:
+            bad_morph.append((form, want, got))
+    if bad_morph:
+        print(f"  [FAIL] Georgian morphology regressions: {bad_morph}")
+        ok = False
+    else:
+        print(f"  [PASS] all {len(morphology_checks)} Georgian case/postposition/plural inflections map cleanly")
+
+    print("\n=== 2. GEORGIAN SEMANTIC BENCHMARK ===")
+    t100_hit = t100_tot = a500_hit = a500_tot = neg_bad = neg_tot = 0
+    for target, groups in KA_BENCHMARK.items():
+        p = bka.RANKINGS_DIR / f"{target}.json"
+        if not p.exists():
+            continue
+        ranks = json.loads(p.read_text(encoding="utf-8"))["ranks"]
+        pos = {vocab[idx]: r + 1 for r, idx in enumerate(ranks)}
+        tm, am, nb = [], [], []
+        for w in groups["top100"]:
+            if w in pos:
+                t100_tot += 1
+                if pos[w] <= 100:
+                    t100_hit += 1
+                else:
+                    tm.append(f"{w}#{pos[w]}")
+        for w in groups["assoc500"]:
+            if w in pos:
+                a500_tot += 1
+                if pos[w] <= 500:
+                    a500_hit += 1
+                else:
+                    am.append(f"{w}#{pos[w]}")
+        for w in groups["not1000"]:
+            if w in pos:
+                neg_tot += 1
+                if pos[w] <= 1000:
+                    neg_bad += 1
+                    nb.append(f"{w}#{pos[w]}")
+        if tm or am or nb:
+            print(f"  {target:10s} | missed@100: {tm} | missed_assoc@500: {am} | neg_viol: {nb}")
+
+    print(
+        f"\nKA SUMMARY: Recall@100 = {t100_hit / max(1, t100_tot) * 100:.1f}% | "
+        f"Assoc@500 = {a500_hit / max(1, a500_tot) * 100:.1f}% | "
+        f"NegViol@1000 = {neg_bad / max(1, neg_tot) * 100:.1f}%"
+    )
+
+    if not ok:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

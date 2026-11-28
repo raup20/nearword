@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: warmword-api
+    runtime: docker
+    region: frankfurt
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      - key: WARMWORD_COOKIE_SECURE
+        value: "true"
+      - key: WARMWORD_CORS_ORIGINS
+        value: https://warmword.pages.dev
+      - key: DATABASE_URL
+        sync: false

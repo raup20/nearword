@@ -1,0 +1,40 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: warmword-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: warmword
+      POSTGRES_USER: warmword
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-warmword_dev_pw}
+    ports:
+      - "5432:5432"
+    volumes:
+      - warmword_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U warmword -d warmword"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  warmword-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: warmword-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/warmword
+      SPRING_DATASOURCE_USERNAME: warmword
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-warmword_dev_pw}
+      WARMWORD_COOKIE_SECURE: "false"
+      PORT: "8080"
+    ports:
+      - "8080:8080"
+
+volumes:
+  warmword_pgdata:

@@ -12,21 +12,27 @@
     <header class="topbar">
       <div class="brand">
         <h1>Warmword</h1>
-        <span class="game-pill" id="game-pill">Game #1</span>
+        <div class="lang-switch" id="lang-switch" role="group" aria-label="Language">
+          <button type="button" class="lang-btn active" data-lang="en">EN</button>
+          <button type="button" class="lang-btn" data-lang="ka">ქარ</button>
+        </div>
+        <button type="button" class="game-pill" id="game-pill" title="Switch mode or puzzle">Daily #1</button>
       </div>
       <nav class="actions" aria-label="Game controls">
-        <button class="btn-ghost" id="btn-hint" title="Reveal a closer word">Hint</button>
-        <button class="btn-ghost" id="btn-new" title="Switch to another puzzle">New Game</button>
-        <button class="btn-ghost" id="btn-giveup" title="Reveal the secret word">Give Up</button>
-        <button class="btn-icon" id="btn-theme" title="Toggle dark/light mode" aria-label="Toggle theme">☀</button>
-        <button class="btn-icon" id="btn-info" title="How to play" aria-label="How to play">?</button>
+        <button type="button" class="btn-ghost" id="btn-hint">Hint</button>
+        <button type="button" class="btn-ghost" id="btn-mode">Practice</button>
+        <button type="button" class="btn-ghost" id="btn-giveup">Give Up</button>
+        <button type="button" class="btn-icon" id="btn-leaderboard" title="Leaderboard" aria-label="Leaderboard">🏆</button>
+        <button type="button" class="btn-ghost btn-account" id="btn-account" title="Account &amp; Stats">Sign In</button>
+        <button type="button" class="btn-icon" id="btn-theme" title="Toggle theme" aria-label="Toggle theme">☀</button>
+        <button type="button" class="btn-icon" id="btn-info" title="How to play" aria-label="How to play">?</button>
       </nav>
     </header>
 
     <div class="stats-bar">
-      <span>Guesses: <strong id="stat-guesses">0</strong></span>
-      <span>Hints: <strong id="stat-hints">0</strong></span>
-      <span>Best: <strong id="stat-best">—</strong></span>
+      <span><span id="lbl-guesses">Guesses</span>: <strong id="stat-guesses">0</strong></span>
+      <span><span id="lbl-hints">Hints</span>: <strong id="stat-hints">0</strong></span>
+      <span><span id="lbl-best">Best</span>: <strong id="stat-best">—</strong></span>
     </div>
 
     <main>
@@ -34,7 +40,7 @@
         <input
           id="guess-input"
           type="text"
-          maxlength="32"
+          maxlength="40"
           placeholder="Type a single word..."
           spellcheck="false"
           autocapitalize="none"
@@ -52,28 +58,29 @@
           <p id="win-subtitle"></p>
         </div>
         <div class="top-words-wrap">
-          <div class="top-words-label">Closest words to <strong id="win-word"></strong></div>
+          <div class="top-words-label"><span id="lbl-closest-to">Closest words to</span> <strong id="win-word"></strong></div>
           <div id="win-top-words" class="top-words-chips"></div>
         </div>
         <div class="win-actions">
-          <button class="btn-primary" id="btn-next-game">Next Game</button>
+          <button type="button" class="btn-primary" id="btn-win-leaderboard">Leaderboard</button>
+          <button type="button" class="btn-ghost btn-bordered" id="btn-next-game">Practice Puzzle</button>
         </div>
       </section>
 
       <section id="latest-section" class="latest-section hidden">
-        <div class="section-label">Latest guess</div>
+        <div class="section-label" id="lbl-latest">Latest guess</div>
         <div id="latest-card"></div>
       </section>
 
       <section id="history-section" class="history-section">
         <div class="section-header hidden" id="history-header">
-          <span class="section-label">All guesses (closest first)</span>
+          <span class="section-label" id="lbl-all-guesses">All guesses (closest first)</span>
           <span class="vocab-note" id="vocab-note"></span>
         </div>
         <div id="guess-list" class="guess-list"></div>
         <div id="empty-state" class="empty-state">
-          <p>Guess the secret word. Every valid English word is ranked from <strong>#1</strong> (the secret word) to <strong id="empty-total">20,000</strong>.</p>
-          <p class="empty-sub">Single words only · Common filler words like <em>the</em> or <em>and</em> don't count.</p>
+          <p id="empty-main">Guess the secret word. Every valid word is ranked from <strong>#1</strong> to <strong id="empty-total">18,000</strong>.</p>
+          <p class="empty-sub" id="empty-sub">Single words only · Common filler words don't count.</p>
         </div>
       </section>
     </main>
@@ -83,18 +90,96 @@
     </footer>
   </div>
 
-  <!-- Game Picker Modal -->
+  <!-- Mode & Practice Picker Modal -->
   <div id="picker-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="picker-title">
     <div class="modal-backdrop" data-close="picker-modal"></div>
     <div class="modal-card">
       <div class="modal-head">
-        <h2 id="picker-title">Choose a Game</h2>
-        <button class="btn-icon" data-close="picker-modal" aria-label="Close">×</button>
+        <h2 id="picker-title">Choose a Mode</h2>
+        <button type="button" class="btn-icon" data-close="picker-modal" aria-label="Close">×</button>
       </div>
       <div class="picker-actions">
-        <button class="btn-primary" id="btn-random-game">Random Unplayed Game</button>
+        <button type="button" class="btn-primary" id="btn-go-daily">Play Today's Daily</button>
+        <button type="button" class="btn-ghost btn-bordered" id="btn-random-game">Random Practice</button>
       </div>
+      <div class="section-label modal-sub-label" id="lbl-practice-grid">Practice Puzzles</div>
       <div id="game-grid" class="game-grid"></div>
+    </div>
+  </div>
+
+  <!-- Leaderboard Modal -->
+  <div id="leaderboard-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="lb-title">
+    <div class="modal-backdrop" data-close="leaderboard-modal"></div>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="lb-title">Leaderboard</h2>
+        <button type="button" class="btn-icon" data-close="leaderboard-modal" aria-label="Close">×</button>
+      </div>
+      <div class="tab-bar">
+        <button type="button" class="tab-btn active" id="tab-lb-daily">Today's Daily</button>
+        <button type="button" class="tab-btn" id="tab-lb-streaks">All-Time Solvers</button>
+      </div>
+      <div id="lb-meta" class="lb-meta"></div>
+      <div id="lb-content" class="lb-content"></div>
+      <div id="lb-signin-prompt" class="lb-prompt hidden">
+        <span id="lbl-lb-prompt">Sign in so your daily solves appear on the leaderboard.</span>
+        <button type="button" class="btn-link" id="btn-lb-signin">Sign In</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Account & Stats Modal -->
+  <div id="account-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="account-title">
+    <div class="modal-backdrop" data-close="account-modal"></div>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="account-title">Account</h2>
+        <button type="button" class="btn-icon" data-close="account-modal" aria-label="Close">×</button>
+      </div>
+
+      <!-- Signed-out view -->
+      <div id="auth-guest-view">
+        <div class="tab-bar">
+          <button type="button" class="tab-btn active" id="tab-auth-login">Sign In</button>
+          <button type="button" class="tab-btn" id="tab-auth-register">Create Account</button>
+        </div>
+        <form id="auth-form" class="auth-form" autocomplete="on">
+          <label class="field">
+            <span id="lbl-username">Username</span>
+            <input id="auth-username" type="text" maxlength="24" required autocomplete="username" />
+          </label>
+          <label class="field hidden" id="field-email">
+            <span id="lbl-email">Email (optional)</span>
+            <input id="auth-email" type="email" maxlength="255" autocomplete="email" />
+          </label>
+          <label class="field">
+            <span id="lbl-password">Password</span>
+            <input id="auth-password" type="password" minlength="8" maxlength="128" required autocomplete="current-password" />
+          </label>
+          <div id="auth-error" class="feedback error"></div>
+          <button type="submit" class="btn-primary auth-submit" id="btn-auth-submit">Sign In</button>
+        </form>
+        <p class="auth-note" id="lbl-auth-note">Guest progress in this browser is automatically claimed when you sign in or create an account.</p>
+      </div>
+
+      <!-- Signed-in view -->
+      <div id="auth-user-view" class="hidden">
+        <div class="user-banner">
+          <div>
+            <div class="user-name" id="profile-username"></div>
+            <div class="user-sub" id="profile-lang-label"></div>
+          </div>
+          <button type="button" class="btn-ghost btn-bordered" id="btn-logout">Sign Out</button>
+        </div>
+        <div class="stats-grid">
+          <div class="stat-box"><div class="stat-val" id="st-streak">0</div><div class="stat-lbl" id="lbl-st-streak">Daily Streak</div></div>
+          <div class="stat-box"><div class="stat-val" id="st-best-streak">0</div><div class="stat-lbl" id="lbl-st-best-streak">Best Streak</div></div>
+          <div class="stat-box"><div class="stat-val" id="st-daily-solved">0</div><div class="stat-lbl" id="lbl-st-daily">Daily Wins</div></div>
+          <div class="stat-box"><div class="stat-val" id="st-total-solved">0</div><div class="stat-lbl" id="lbl-st-total">Total Solved</div></div>
+          <div class="stat-box"><div class="stat-val" id="st-best-guess">—</div><div class="stat-lbl" id="lbl-st-best-g">Best Solve</div></div>
+          <div class="stat-box"><div class="stat-val" id="st-avg-guess">—</div><div class="stat-lbl" id="lbl-st-avg-g">Avg Guesses</div></div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -104,19 +189,9 @@
     <div class="modal-card">
       <div class="modal-head">
         <h2 id="info-title">How to Play</h2>
-        <button class="btn-icon" data-close="info-modal" aria-label="Close">×</button>
+        <button type="button" class="btn-icon" data-close="info-modal" aria-label="Close">×</button>
       </div>
-      <div class="modal-body">
-        <p>Guess the secret word. After each guess, you'll get a rank showing how close your word is to the secret word (<strong>#1</strong>).</p>
-        <h3>How rankings work</h3>
-        <p>Every word in the 18,000-word dictionary is ranked by meaning—combining dictionary definitions, everyday usage, and real-world relationships. The lower the number, the closer you are.</p>
-        <h3>Rules</h3>
-        <ul>
-          <li>Single English words only (cities like <em>miami</em> count; multi-word phrases like <em>new york</em> don't).</li>
-          <li>Plurals, tenses, and variations automatically match their base word (e.g., <em>children</em> → <em>child</em>, <em>glaciers</em> → <em>glacier</em>).</li>
-          <li>Common filler words (<em>the</em>, <em>an</em>, <em>and</em>, etc.) and non-words don't count.</li>
-        </ul>
-      </div>
+      <div class="modal-body" id="info-body"></div>
     </div>
   </div>
 
