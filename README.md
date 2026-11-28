@@ -4,6 +4,16 @@
 
 Guess a single word and see its exact numerical rank by meaning—from **#1** (the secret word) down to **#18,000** in English or **#8,318** in Georgian.
 
+**Live:** [warmword.pages.dev](https://warmword.pages.dev)
+
+---
+
+## Production Architecture
+
+- **Frontend & Edge Proxy:** Hosted on **Cloudflare Pages** (`web/`), paired with a same-origin Cloudflare Pages Function (`functions/api/[[path]].js`) that proxies `/api/*` to the backend—keeping `HttpOnly` session/guest cookies first-party (`SameSite=Lax`) and preserving a strict `connect-src 'self'` CSP.
+- **Application Server:** Multi-stage **Docker** (`Dockerfile`, `render.yaml`) running the Kotlin + Spring Boot 4.2 fat JAR in **Frankfurt (`eu-central-1`)**, tuned for low-memory containers (`~318 MB` RSS with SerialGC and deduplicated alias strings).
+- **Database:** Managed **PostgreSQL 17** in **Frankfurt (`eu-central-1`)** via Supavisor IPv4 Session Pooler (`prepareThreshold=0`), Flyway migrations (`V1__init.sql`), and Row-Level Security enabled on all `public` tables with public Data API access revoked.
+
 ---
 
 ## Architecture Highlights
