@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.sql.Date
 import java.sql.Timestamp
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -46,6 +47,7 @@ class PuzzleService(
     private val jdbc: JdbcClient,
     private val rankingStore: RankingStore,
     private val props: WarmwordProperties,
+    private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val berlinZone = ZoneId.of("Europe/Berlin")
@@ -70,6 +72,24 @@ class PuzzleService(
                 }
                 .list()
                 .associateBy { it.secretWord }
+
+            // Words that left the manifest keep their rows (attempts reference them) but are
+            // parked at a negative practice number: they can never collide with a new number
+            // under UNIQUE (lang, practice_number) and are excluded from daily/practice lists.
+            // Active puzzles whose number changed go through the same negative slot first, so
+            // swapping two numbers cannot trip the unique constraint mid-update either.
+            var parked = 0
+            for (p in existingByWord.values) {
+                val stale = p.secretWord !in pack.activeWords
+                val renumbered = !stale && pack.manifest.games.any { it.word == p.secretWord && it.id != p.practiceNumber }
+                if ((stale || renumbered) && p.practiceNumber > 0) {
+                    jdbc.sql("UPDATE puzzles SET practice_number = :neg WHERE id = :id")
+                        .param("neg", -p.id.toInt())
+                        .param("id", p.id)
+                        .update()
+                    if (stale) parked++
+                }
+            }
 
             var inserted = 0
             var updated = 0
@@ -104,8 +124,8 @@ class PuzzleService(
                 }
             }
             log.info(
-                "Synchronized {} puzzles in DB for language '{}' (inserted={}, updated={})",
-                pack.manifest.games.size, lang, inserted, updated
+                "Synchronized {} puzzles in DB for language '{}' (inserted={}, updated={}, parked={})",
+                pack.manifest.games.size, lang, inserted, updated, parked
             )
         }
     }
@@ -128,16 +148,14 @@ class PuzzleService(
         return LanguagesResponse(items)
     }
 
-    fun currentBerlinDate(): LocalDate = LocalDate.now(berlinZone)
+    fun currentBerlinDate(): LocalDate = LocalDate.now(clock.withZone(berlinZone))
 
-    @Transactional
-    fun getOrAssignDailyPuzzle(lang: String, date: LocalDate = currentBerlinDate()): Pair<Int, DbPuzzle> {
-        val cleanLang = lang.lowercase()
-        if (!rankingStore.hasPack(cleanLang)) {
-            throw ApiException(HttpStatus.NOT_FOUND, "UNSUPPORTED_LANG", "Unsupported language: $cleanLang")
-        }
+    fun dayNumberFor(date: LocalDate): Int =
+        maxOf(1, ChronoUnit.DAYS.between(props.epochDate, date).toInt() + 1)
 
-        val existing = jdbc.sql(
+    /** Read-only lookup of the daily puzzle that was scheduled for [date] (null if none). */
+    fun findScheduledDaily(lang: String, date: LocalDate): Pair<Int, DbPuzzle>? =
+        jdbc.sql(
             """
             SELECT ds.day_number, p.id, p.lang, p.practice_number, p.secret_word, p.vocab_hash
             FROM daily_schedule ds
@@ -145,7 +163,7 @@ class PuzzleService(
             WHERE ds.lang = :lang AND ds.puzzle_date = :dt
             """.trimIndent()
         )
-            .param("lang", cleanLang)
+            .param("lang", lang.lowercase())
             .param("dt", Date.valueOf(date))
             .query { rs, _ ->
                 rs.getInt("day_number") to DbPuzzle(
@@ -159,12 +177,25 @@ class PuzzleService(
             .optional()
             .orElse(null)
 
-        if (existing != null) return existing
+    /**
+     * Returns today's daily puzzle, assigning one on the first request of the day. Only
+     * puzzles still in the language pack are eligible, and a puzzle is not repeated until
+     * every other active puzzle has been used (so a returning player never gets a word that
+     * was a daily within the last full cycle).
+     */
+    @Transactional
+    fun getOrAssignDailyPuzzle(lang: String, date: LocalDate = currentBerlinDate()): Pair<Int, DbPuzzle> {
+        val cleanLang = lang.lowercase()
+        if (!rankingStore.hasPack(cleanLang)) {
+            throw ApiException(HttpStatus.NOT_FOUND, "UNSUPPORTED_LANG", "Unsupported language: $cleanLang")
+        }
+        findScheduledDaily(cleanLang, date)?.let { return it }
 
-        val allPuzzles = jdbc.sql(
+        val pack = rankingStore.getPack(cleanLang)
+        val active = jdbc.sql(
             """
             SELECT id, lang, practice_number, secret_word, vocab_hash
-            FROM puzzles WHERE lang = :lang ORDER BY practice_number ASC
+            FROM puzzles WHERE lang = :lang AND practice_number > 0 ORDER BY practice_number ASC
             """.trimIndent()
         )
             .param("lang", cleanLang)
@@ -178,21 +209,35 @@ class PuzzleService(
                 )
             }
             .list()
+            .filter { it.secretWord in pack.activeWords }
 
-        if (allPuzzles.isEmpty()) {
+        if (active.isEmpty()) {
             throw ApiException(HttpStatus.NOT_FOUND, "NO_PUZZLES", "No puzzles configured for $cleanLang")
         }
 
-        val dayNumber = maxOf(1, ChronoUnit.DAYS.between(props.epochDate, date).toInt() + 1)
-        // Deterministic seeded shuffle offset so Daily #1 != Practice #1
-        val shuffled = ArrayList(allPuzzles)
-        shuffled.shuffle(Random(cleanLang.hashCode().toLong() xor 0x5741524D2026L))
-        val chosen = shuffled[(dayNumber - 1).mod(shuffled.size)]
+        val recentlyUsed = jdbc.sql(
+            """
+            SELECT puzzle_id FROM daily_schedule
+            WHERE lang = :lang AND puzzle_date < :dt AND puzzle_date >= :since
+            """.trimIndent()
+        )
+            .param("lang", cleanLang)
+            .param("dt", Date.valueOf(date))
+            .param("since", Date.valueOf(date.minusDays((active.size - 1).toLong())))
+            .query(Long::class.java)
+            .list()
+            .toSet()
+        val fresh = active.filter { it.id !in recentlyUsed }.ifEmpty { active }
+        val seed = (cleanLang.hashCode().toLong() * 1_000_003L) xor date.toEpochDay() xor 0x5741524D2026L
+        val chosen = fresh[Random(seed).nextInt(fresh.size)]
+        val dayNumber = dayNumberFor(date)
 
+        // ON CONFLICT: two first-of-the-day requests racing must not fail with a PK error
         jdbc.sql(
             """
             INSERT INTO daily_schedule (lang, puzzle_date, day_number, puzzle_id)
             VALUES (:lang, :dt, :dayNum, :pid)
+            ON CONFLICT DO NOTHING
             """.trimIndent()
         )
             .param("lang", cleanLang)
@@ -201,7 +246,7 @@ class PuzzleService(
             .param("pid", chosen.id)
             .update()
 
-        return dayNumber to chosen
+        return findScheduledDaily(cleanLang, date) ?: (dayNumber to chosen)
     }
 
     @Transactional
@@ -209,7 +254,7 @@ class PuzzleService(
         val today = currentBerlinDate()
         val (dayNum, puzzle) = getOrAssignDailyPuzzle(lang, today)
         val pack = rankingStore.getPack(puzzle.lang)
-        val attempt = findAttempt(puzzle.id, isDaily = true, caller = caller)
+        val attempt = findAttempt(puzzle.id, isDaily = true, puzzleDate = today, caller = caller)
         return buildPuzzleStateDto(
             puzzle = puzzle,
             pack = pack,
@@ -220,36 +265,44 @@ class PuzzleService(
         )
     }
 
+    @Transactional
     fun listPracticePuzzles(lang: String, caller: CallerIdentity): PracticeListResponse {
         val cleanLang = lang.lowercase()
         val pack = rankingStore.getPack(cleanLang)
+        val todaysDailyId = getOrAssignDailyPuzzle(cleanLang).second.id
         val puzzles = jdbc.sql(
-            "SELECT id, practice_number FROM puzzles WHERE lang = :lang ORDER BY practice_number ASC"
+            """
+            SELECT id, practice_number, secret_word FROM puzzles
+            WHERE lang = :lang AND practice_number > 0 ORDER BY practice_number ASC
+            """.trimIndent()
         )
             .param("lang", cleanLang)
-            .query { rs, _ -> rs.getLong("id") to rs.getInt("practice_number") }
+            .query { rs, _ -> Triple(rs.getLong("id"), rs.getInt("practice_number"), rs.getString("secret_word")) }
             .list()
+            .filter { it.third in pack.activeWords }
 
         val attemptMap = loadCallerPracticeAttemptSummary(cleanLang, caller)
-        val items = puzzles.map { (pid, num) ->
+        val items = puzzles.map { (pid, num, _) ->
             val summary = attemptMap[pid]
             PracticeItemDto(
                 puzzleId = pid,
                 number = num,
                 status = summary?.first,
                 guessesCount = summary?.second,
+                isTodaysDaily = pid == todaysDailyId,
             )
         }
         return PracticeListResponse(lang = cleanLang, totalWords = pack.totalWords, puzzles = items)
     }
 
+    @Transactional
     fun getPracticeState(lang: String, practiceNumber: Int, caller: CallerIdentity): PuzzleStateDto {
         val cleanLang = lang.lowercase()
         val pack = rankingStore.getPack(cleanLang)
         val puzzle = jdbc.sql(
             """
             SELECT id, lang, practice_number, secret_word, vocab_hash
-            FROM puzzles WHERE lang = :lang AND practice_number = :num
+            FROM puzzles WHERE lang = :lang AND practice_number = :num AND practice_number > 0
             """.trimIndent()
         )
             .param("lang", cleanLang)
@@ -264,9 +317,11 @@ class PuzzleService(
                 )
             }
             .optional()
+            .filter { it.secretWord in pack.activeWords }
             .orElseThrow { NoSuchElementException("Practice puzzle #$practiceNumber not found for $cleanLang") }
 
-        val attempt = findAttempt(puzzle.id, isDaily = false, caller = caller)
+        rejectIfTodaysDaily(puzzle)
+        val attempt = findAttempt(puzzle.id, isDaily = false, puzzleDate = null, caller = caller)
         return buildPuzzleStateDto(
             puzzle = puzzle,
             pack = pack,
@@ -284,10 +339,10 @@ class PuzzleService(
         rawWord: String,
         caller: CallerIdentity,
     ): GuessActionResponse {
-        val (puzzle, displayNumber, puzzleDate) = resolvePuzzleContext(puzzleId, isDaily)
+        val (puzzle, displayNumber, puzzleDate) = resolvePuzzleContext(puzzleId, isDaily, caller)
         val pack = rankingStore.getPack(puzzle.lang)
 
-        var attempt = findAttempt(puzzle.id, isDaily, caller)
+        var attempt = findAttempt(puzzle.id, isDaily, puzzleDate, caller)
         if (attempt != null && attempt.status != "IN_PROGRESS") {
             throw ApiException(HttpStatus.CONFLICT, "PUZZLE_FINISHED", "This puzzle is already finished.")
         }
@@ -337,10 +392,11 @@ class PuzzleService(
         val completedAt = if (solved) now else null
         val durationMs = if (solved) maxOf(0L, Duration.between(attempt.startedAt, now).toMillis()) else null
 
+        // Relative increment so two overlapping requests cannot lose a guess from the count
         jdbc.sql(
             """
             UPDATE game_attempts
-            SET guesses_count = :gc,
+            SET guesses_count = guesses_count + 1,
                 best_rank = :br,
                 status = :st,
                 completed_at = :cat,
@@ -348,7 +404,6 @@ class PuzzleService(
             WHERE id = :id
             """.trimIndent()
         )
-            .param("gc", newGuessesCount)
             .param("br", newBest)
             .param("st", newStatus)
             .param("cat", completedAt?.let { Timestamp.from(it) })
@@ -377,11 +432,11 @@ class PuzzleService(
 
     @Transactional
     fun requestHint(puzzleId: Long, isDaily: Boolean, caller: CallerIdentity): GuessActionResponse {
-        val (puzzle, displayNumber, puzzleDate) = resolvePuzzleContext(puzzleId, isDaily)
+        val (puzzle, displayNumber, puzzleDate) = resolvePuzzleContext(puzzleId, isDaily, caller)
         val pack = rankingStore.getPack(puzzle.lang)
 
         val now = Instant.now()
-        var attempt = findAttempt(puzzle.id, isDaily, caller)
+        var attempt = findAttempt(puzzle.id, isDaily, puzzleDate, caller)
         if (attempt != null && attempt.status != "IN_PROGRESS") {
             throw ApiException(HttpStatus.CONFLICT, "PUZZLE_FINISHED", "This puzzle is already finished.")
         }
@@ -419,11 +474,10 @@ class PuzzleService(
         jdbc.sql(
             """
             UPDATE game_attempts
-            SET hints_used = :hu, best_rank = :br
+            SET hints_used = hints_used + 1, best_rank = :br
             WHERE id = :id
             """.trimIndent()
         )
-            .param("hu", newHints)
             .param("br", newBest)
             .param("id", attempt.id)
             .update()
@@ -443,11 +497,11 @@ class PuzzleService(
 
     @Transactional
     fun giveUp(puzzleId: Long, isDaily: Boolean, caller: CallerIdentity): PuzzleStateDto {
-        val (puzzle, displayNumber, puzzleDate) = resolvePuzzleContext(puzzleId, isDaily)
+        val (puzzle, displayNumber, puzzleDate) = resolvePuzzleContext(puzzleId, isDaily, caller)
         val pack = rankingStore.getPack(puzzle.lang)
         val now = Instant.now()
 
-        var attempt = findAttempt(puzzle.id, isDaily, caller)
+        var attempt = findAttempt(puzzle.id, isDaily, puzzleDate, caller)
         if (attempt != null && attempt.status != "IN_PROGRESS") {
             return buildPuzzleStateDto(puzzle, pack, isDaily, displayNumber, puzzleDate, attempt)
         }
@@ -486,8 +540,64 @@ class PuzzleService(
         return buildPuzzleStateDto(puzzle, pack, isDaily, displayNumber, puzzleDate, updatedAttempt, existingGuesses)
     }
 
-    private fun resolvePuzzleContext(puzzleId: Long, isDaily: Boolean): Triple<DbPuzzle, Int, LocalDate?> {
-        val puzzle = jdbc.sql(
+    /**
+     * Validates that the caller may act on this puzzle in this mode and returns
+     * (puzzle, display number, daily date).
+     *  - daily=true is only accepted for today's daily, or for yesterday's daily if the
+     *    caller already started it before midnight (so a game in progress at 23:59 Berlin
+     *    time can be finished). Arbitrary puzzles can no longer be played as "daily", which
+     *    used to let anyone farm daily wins for the all-time leaderboard.
+     *  - daily=false (practice) is refused while the puzzle is today's daily, otherwise
+     *    "Give Up" in practice revealed today's answer for a one-guess daily solve.
+     */
+    private fun resolvePuzzleContext(
+        puzzleId: Long,
+        isDaily: Boolean,
+        caller: CallerIdentity,
+    ): Triple<DbPuzzle, Int, LocalDate?> {
+        val puzzle = loadPuzzleById(puzzleId)
+
+        if (!isDaily) {
+            if (puzzle.practiceNumber <= 0 || !rankingStore.getPack(puzzle.lang).activeWords.contains(puzzle.secretWord)) {
+                throw NoSuchElementException("Puzzle $puzzleId not found")
+            }
+            rejectIfTodaysDaily(puzzle)
+            return Triple(puzzle, puzzle.practiceNumber, null)
+        }
+
+        val today = currentBerlinDate()
+        val (todayNum, todayPuzzle) = getOrAssignDailyPuzzle(puzzle.lang, today)
+        if (todayPuzzle.id == puzzle.id) {
+            return Triple(puzzle, todayNum, today)
+        }
+        val yesterday = today.minusDays(1)
+        val yesterdays = findScheduledDaily(puzzle.lang, yesterday)
+        if (yesterdays != null && yesterdays.second.id == puzzle.id &&
+            findAttempt(puzzle.id, isDaily = true, puzzleDate = yesterday, caller = caller) != null
+        ) {
+            return Triple(puzzle, yesterdays.first, yesterday)
+        }
+        throw ApiException(
+            HttpStatus.CONFLICT,
+            "NOT_TODAYS_DAILY",
+            if (puzzle.lang == "ka") "ეს უკვე აღარ არის დღის სიტყვა — ჩაიტვირთა ახალი თავსატეხი."
+            else "This is no longer today's daily puzzle — a new one is ready.",
+        )
+    }
+
+    private fun rejectIfTodaysDaily(puzzle: DbPuzzle) {
+        if (getOrAssignDailyPuzzle(puzzle.lang).second.id == puzzle.id) {
+            throw ApiException(
+                HttpStatus.CONFLICT,
+                "DAILY_ONLY",
+                if (puzzle.lang == "ka") "ეს სიტყვა დღევანდელი დღის სიტყვაა — ითამაშე „დღის სიტყვის“ რეჟიმში."
+                else "This word is today's daily puzzle — play it in Daily mode.",
+            )
+        }
+    }
+
+    private fun loadPuzzleById(puzzleId: Long): DbPuzzle {
+        return jdbc.sql(
             "SELECT id, lang, practice_number, secret_word, vocab_hash FROM puzzles WHERE id = :id"
         )
             .param("id", puzzleId)
@@ -502,48 +612,42 @@ class PuzzleService(
             }
             .optional()
             .orElseThrow { NoSuchElementException("Puzzle $puzzleId not found") }
-
-        if (!isDaily) {
-            return Triple(puzzle, puzzle.practiceNumber, null)
-        }
-
-        val today = currentBerlinDate()
-        val sched = jdbc.sql(
-            """
-            SELECT day_number, puzzle_date FROM daily_schedule
-            WHERE lang = :lang AND puzzle_id = :pid
-            ORDER BY puzzle_date DESC LIMIT 1
-            """.trimIndent()
-        )
-            .param("lang", puzzle.lang)
-            .param("pid", puzzle.id)
-            .query { rs, _ -> rs.getInt("day_number") to rs.getDate("puzzle_date").toLocalDate() }
-            .optional()
-            .orElse(1 to today)
-
-        return Triple(puzzle, sched.first, sched.second)
     }
 
-    private fun findAttempt(puzzleId: Long, isDaily: Boolean, caller: CallerIdentity): DbAttempt? {
+    /**
+     * Daily attempts are keyed by their puzzle DATE as well: the daily rotation reuses
+     * puzzles, and without the date a player who solved a word as Daily #3 would find
+     * Daily #103 (same word) already "finished".
+     */
+    private fun findAttempt(
+        puzzleId: Long,
+        isDaily: Boolean,
+        puzzleDate: LocalDate?,
+        caller: CallerIdentity,
+    ): DbAttempt? {
+        val dateFilter = if (isDaily) "AND puzzle_date = :pdate" else ""
         val sql = if (caller.user != null) {
             """
             SELECT id, guesses_count, hints_used, best_rank, status, started_at, completed_at, duration_ms
             FROM game_attempts
-            WHERE user_id = :uid AND puzzle_id = :pid AND is_daily = :daily
+            WHERE user_id = :uid AND puzzle_id = :pid AND is_daily = :daily $dateFilter
             ORDER BY started_at DESC LIMIT 1
             """.trimIndent()
         } else {
             """
             SELECT id, guesses_count, hints_used, best_rank, status, started_at, completed_at, duration_ms
             FROM game_attempts
-            WHERE guest_token_hash = :gth AND user_id IS NULL AND puzzle_id = :pid AND is_daily = :daily
+            WHERE guest_token_hash = :gth AND user_id IS NULL AND puzzle_id = :pid AND is_daily = :daily $dateFilter
             ORDER BY started_at DESC LIMIT 1
             """.trimIndent()
         }
 
-        val spec = jdbc.sql(sql)
+        var spec = jdbc.sql(sql)
             .param("pid", puzzleId)
             .param("daily", isDaily)
+        if (isDaily) {
+            spec = spec.param("pdate", Date.valueOf(requireNotNull(puzzleDate) { "daily attempt needs a date" }))
+        }
         val bound = if (caller.user != null) {
             spec.param("uid", caller.user.id)
         } else {

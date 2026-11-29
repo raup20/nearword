@@ -18,6 +18,7 @@ warmword:
   web-dir: ${WARMWORD_WEB_DIR:../web}
   cors-origins: ${WARMWORD_CORS_ORIGINS:http://localhost:8080,http://127.0.0.1:8080,http://127.0.0.1:8765,https://warmword.pages.dev}
   cookie-secure: ${WARMWORD_COOKIE_SECURE:false}
+  proxy-secret: ${WARMWORD_PROXY_SECRET:}
   epoch-date: "2026-11-01"
 
 management:

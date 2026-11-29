@@ -9,15 +9,18 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
 import org.springframework.test.context.TestPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import tools.jackson.databind.ObjectMapper
+import java.time.LocalDate
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@Import(TestClockConfig::class)
 @TestPropertySource(
     properties = [
         "spring.datasource.url=jdbc:h2:mem:warmword_test;DB_CLOSE_DELAY=-1;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH",
@@ -33,8 +36,29 @@ class WarmwordApiApplicationTests {
     @Autowired
     lateinit var mapper: ObjectMapper
 
+    @Autowired
+    lateinit var clock: MutableClock
+
+    /** Practice #1 is locked while it is today's daily, so step to a day where it isn't. */
+    private fun moveToDayWherePracticeOneIsFree() {
+        var date = LocalDate.of(2026, 12, 1)
+        repeat(10) {
+            clock.setDate(date)
+            val free = listOf("en", "ka").all { lang ->
+                val res = mockMvc.get("/api/v1/puzzles/$lang/practice").andReturn()
+                val items = mapper.readTree(res.response.contentAsString)["puzzles"]
+                (0 until items.size()).none { items[it]["number"].asInt() == 1 && items[it]["isTodaysDaily"].asBoolean() }
+            }
+            if (free) return
+            date = date.plusDays(1)
+        }
+        error("practice #1 was the daily on 10 consecutive days")
+    }
+
     @Test
     fun `english and georgian cheat-proof gameplay, guest claim, and daily leaderboard`() {
+        moveToDayWherePracticeOneIsFree()
+
         // 1. Both English ('en') and Georgian ('ka') packs must be loaded
         val langRes = mockMvc.get("/api/v1/languages")
             .andExpect { status { isOk() } }

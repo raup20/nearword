@@ -42,6 +42,14 @@ export async function onRequest(context) {
   if (clientIp) {
     upstreamHeaders.set("x-forwarded-for", clientIp);
   }
+  // Optional shared secret (set the SAME value as WARMWORD_PROXY_SECRET on Cloudflare Pages
+  // and on Render). The backend then rejects direct calls to its onrender.com URL and
+  // rate-limits by the real player IP below instead of Cloudflare's shared Worker IP.
+  const proxySecret = (env.WARMWORD_PROXY_SECRET || "").trim();
+  if (proxySecret) {
+    upstreamHeaders.set("x-warmword-proxy", proxySecret);
+    if (clientIp) upstreamHeaders.set("x-warmword-client-ip", clientIp);
+  }
   upstreamHeaders.set("x-forwarded-host", incomingUrl.host);
   upstreamHeaders.set("x-forwarded-proto", "https");
 

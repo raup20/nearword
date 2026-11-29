@@ -60,8 +60,15 @@ RANKINGS_DIR = PACK_DIR / "rankings"
 KA_WORD_RE = re.compile(r"^[ა-ჰ]{2,24}$")
 EN_TOKEN_RE = re.compile(r"[a-z]{3,20}")
 
-VOCAB_SIZE = 12000
-MIN_KA_ZIPF = 2.45
+VOCAB_SIZE = 16000
+# Frequency floor for common words. 2.05 is roughly fastText rank 150k: a large sample of the
+# 2.05-2.45 band reads as ordinary dictionary words (კანფეტი, ტენისი, ონკანი, თავშალი); below
+# ~1.95 compound numerals and stray inflected forms start to dominate.
+MIN_KA_ZIPF = 2.05
+# Place names (countries, cities, rivers, regions, planets) may go lower than other proper nouns;
+# person names keep the stricter cutoff so surnames and given names do not flood the vocabulary.
+MIN_KA_GEO_ZIPF = 2.60
+MIN_KA_PROPER_ZIPF = 3.15
 MIN_HINT_ZIPF = 3.35
 MIN_ALIAS_COS = 0.42
 MIN_HYPERNYM_IC = 4.6
@@ -94,10 +101,32 @@ KA_STOPWORDS = {
     "არა", "უი", "ვაი", "ოჰ",
 }
 
-# Profanity / slurs / sensitive words excluded from Georgian vocab or hints
+# Profanity / slurs / sensitive words excluded from Georgian vocab or hints. Words whose every
+# Wiktionary sense is tagged vulgar/offensive/slur are blocked automatically (see
+# BAD_SENSE_TAGS); this list covers slurs that also carry a rare neutral sense.
 KA_HARD_BLOCKLIST = {
     "ყლე", "მუტელი", "პიდარასტი", "ბოზი", "შევეცი", "ტრაკი",
+    "ზანგი", "პედერასტი", "გოთვერანი",
 }
+
+# Case, plural and postposition endings of Kaikki entries that are really inflected forms of
+# another word. Verb endings such as -ებს are deliberately absent (აკეთებს is a verb lemma).
+INFLECTED_LEMMA_ENDINGS = ("ადმი", "მდე", "ები", "ებით", "ებმა", "ების", "ებზე", "ებში", "ით", "ად")
+
+# Wiktionary sense tags that make a sense unfit for a family word game
+BAD_SENSE_TAGS = {"vulgar", "offensive", "slur", "ethnic"}
+
+# Proper-noun senses that name a place ("Budapest (the capital city of Hungary)")
+GEO_GLOSS_RE = re.compile(
+    r"\b(city|capital|country|town|village|river|lake|sea|ocean|mountains?|range|region|"
+    r"province|state|island|islands|peninsula|continent|planet|district|republic|kingdom|"
+    r"desert|valley|gorge|monastery|county|municipality|archipelago|strait|bay|gulf|empire)\b"
+)
+GEO_CATEGORY_RE = re.compile(
+    r"^(Places|Cities|Towns|Villages|Countries|Rivers|Lakes|Mountains|Regions|Provinces|"
+    r"Islands|Continents|Planets|Capital cities|Seas|Oceans|Deserts)\b"
+)
+PERSON_SENSE_RE = re.compile(r"given name|surname|patronymic|diminutive of")
 
 KA_HINT_BLOCKLIST = {
     "სექსი", "პორნო", "მკვლელობა", "თვითმკვლელობა", "ტერორისტი", "ბომბი",
@@ -112,6 +141,235 @@ KA_SUFFIXES = [
     "თან", "გან", "დან", "კენ", "ში", "ზე",
     "ისა", "ითა", "სა", "ადა", "მა", "ის", "ით", "ად",
 ]
+
+# Culturally central Georgian words that the frequency estimate (fastText rank on Common
+# Crawl, which under-represents regional & culinary vocabulary) or the proper-noun cutoff
+# would otherwise drop. These bypass MIN_KA_ZIPF and the proper-noun threshold, but still
+# need a Kaikki entry (or a KA_EXTRA_LEMMAS entry) and a fastText vector.
+KA_FORCE_INCLUDE = {
+    # Regions, towns, rivers & landmarks
+    "სვანეთი", "იმერეთი", "თუშეთი", "ხევსურეთი", "ფოთი", "სიღნაღი", "ჭიათურა",
+    "ქობულეთი", "რიონი", "ენგური", "სვეტიცხოველი", "ნარიყალა", "ანტარქტიდა",
+    # Food, wine & drink
+    "ლობიანი", "საცივი", "აჯიკა", "მჭადი", "ჩაქაფული", "ჩახოხბილი", "ელარჯი",
+    "გოზინაყი", "ტარხუნა", "ლიმონათი", "ნესვი", "რქაწითელი", "საფერავი",
+    # Music, literature & everyday nature
+    "ფანდური", "ჩონგური", "პოლიფონია", "ვეფხისტყაოსანი", "თამარი", "კიბორჩხალა",
+}
+
+# Words that are missing from Kaikki Wiktionary altogether (no gloss, no POS) but are
+# well-known to Georgian players. Each entry: (pos, English gloss, English bridge headwords).
+KA_EXTRA_LEMMAS: Dict[str, Tuple[str, str, List[str]]] = {
+    "მესტია": ("name", "Mestia, the main town of Svaneti in the Caucasus mountains", []),
+    "უშგული": ("name", "Ushguli, a community of highland villages with medieval towers in Svaneti", []),
+    "ვარძია": ("name", "Vardzia, a medieval cave monastery complex in southern Georgia", []),
+    "გელათი": ("name", "Gelati, a medieval monastery and academy near Kutaisi", []),
+    "უფლისციხე": ("name", "Uplistsikhe, an ancient rock-hewn cave town near Gori", []),
+    "ბაკურიანი": ("name", "Bakuriani, a mountain ski resort in Georgia", []),
+    "გუდაური": ("name", "Gudauri, a ski resort in the Greater Caucasus", []),
+    "ლაგოდეხი": ("name", "Lagodekhi, a town and nature reserve in Kakheti", []),
+    "ალპები": ("name", "the Alps, a mountain range in Europe", ["alps"]),
+    "თბილისობა": ("noun", "Tbilisoba, the annual city festival of Tbilisi", ["festival"]),
+    "ფხალი": ("noun", "pkhali, a Georgian dish of minced vegetables with walnuts", []),
+    "ტყლაპი": ("noun", "tklapi, a thin sheet of dried fruit puree", []),
+    "შოთი": ("noun", "shoti, a Georgian bread baked in a tone oven", ["bread"]),
+    "ფერხული": ("noun", "perkhuli, a Georgian round dance with song", ["dance"]),
+    "მეხანძრე": ("noun", "firefighter, fireman", ["firefighter", "fireman"]),
+    "მტაცებელი": ("noun", "predator, predatory animal", ["predator"]),
+}
+
+# Common nouns that Kaikki lacks but that are frequent in Georgian text. Found by listing
+# top-40k fastText tokens that are not Kaikki words yet appear with >= 5 of their own case
+# forms (ტესტი -> ტესტის/ტესტში/ტესტზე/ტესტები...), then glossed by hand; names, plurals and
+# function words from that list were left out. Each entry: (English gloss, bridge headwords).
+KA_MISSING_NOUNS: Dict[str, Tuple[str, List[str]]] = {
+    "ჩატი": ("chat, online chat", ["chat"]),
+    "მატჩი": ("match, a sports game", ["match"]),
+    "ტესტი": ("test, exam", ["test", "exam"]),
+    "ლოგო": ("logo, emblem of a brand", ["logo", "emblem"]),
+    "ბანერი": ("banner, advertising banner", ["banner"]),
+    "რეკორდი": ("record, best achievement", ["record"]),
+    "კოლეჯი": ("college", ["college"]),
+    "ანიმაცია": ("animation, animated film", ["animation", "cartoon"]),
+    "ავატარი": ("avatar", ["avatar"]),
+    "ანსამბლი": ("ensemble, musical or dance group", ["ensemble"]),
+    "თრილერი": ("thriller, suspense film or novel", ["thriller"]),
+    "სიურპრიზი": ("surprise", ["surprise"]),
+    "კათედრალი": ("cathedral", ["cathedral"]),
+    "ვიტრაჟი": ("stained-glass window", ["window", "glass"]),
+    "ლიმიტი": ("limit", ["limit"]),
+    "დეტექტორი": ("detector", ["detector"]),
+    "სიმულატორი": ("simulator", ["simulator"]),
+    "ნავიგატორი": ("navigator", ["navigator"]),
+    "ჩაკრა": ("chakra", ["chakra"]),
+    "ლენტა": ("ribbon, tape", ["ribbon", "tape"]),
+    "ოქსიდი": ("oxide", ["oxide"]),
+    "შენადნობი": ("alloy", ["alloy"]),
+    "რეპერი": ("rapper", ["rapper"]),
+    "დრამერი": ("drummer", ["drummer"]),
+    "ადმინი": ("admin, administrator of a website", ["admin", "administrator"]),
+    "ტემპი": ("tempo, pace", ["tempo", "pace"]),
+    "ფანი": ("fan, enthusiastic supporter", ["fan", "supporter"]),
+    "პასი": ("pass of the ball in sports", ["pass"]),
+    "შტორმი": ("storm at sea, gale", ["storm", "gale"]),
+    "ანატომია": ("anatomy", ["anatomy"]),
+    "კოლექცია": ("collection", ["collection"]),
+    "კონცეფცია": ("concept, conception", ["concept"]),
+    "ფანტასტიკა": ("science fiction, fantasy genre", ["fantasy", "fiction"]),
+    "რელიეფი": ("relief, terrain", ["relief", "terrain"]),
+    "პერკუსია": ("percussion instruments", ["percussion"]),
+    "ბრილიანტი": ("brilliant, cut diamond", ["diamond", "gem"]),
+    "კონსერვატორია": ("music conservatory", ["conservatory"]),
+    "რეზიდენცია": ("residence", ["residence"]),
+    "ლეიბლი": ("record label", ["label"]),
+    "ტელეკომპანია": ("television company, broadcaster", ["broadcaster", "television"]),
+    "კინოსტუდია": ("film studio", ["studio", "film"]),
+    "ფოტოსესია": ("photo shoot", ["photoshoot", "photography"]),
+    "პროგრამირება": ("computer programming", ["programming"]),
+    "ავტომაგისტრალი": ("highway, motorway", ["highway", "motorway"]),
+    "გუბერნია": ("governorate, province of the Russian Empire", ["province", "governorate"]),
+    "ეგზარქოსი": ("exarch, head of an exarchate church", ["exarch"]),
+    "ლავრა": ("lavra, a large monastery", ["monastery"]),
+    "საამირო": ("emirate", ["emirate"]),
+    "ბომბდამშენი": ("bomber aircraft", ["bomber"]),
+    "უცხოპლანეტელი": ("alien, extraterrestrial", ["alien", "extraterrestrial"]),
+    "მომსახურება": ("service", ["service"]),
+    "ნაკვეთი": ("plot of land, lot", ["plot", "lot"]),
+    "შესასვლელი": ("entrance", ["entrance"]),
+    "დასახლება": ("settlement", ["settlement"]),
+    "გამომცემლობა": ("publishing house, publisher", ["publisher"]),
+    "მიწოდება": ("supply, delivery", ["supply", "delivery"]),
+    "მოპოვება": ("extraction, mining; obtaining", ["extraction", "mining"]),
+    "მფარველი": ("patron, protector, guardian", ["patron", "protector", "guardian"]),
+    "საძინებელი": ("bedroom", ["bedroom"]),
+    "ღონისძიება": ("event, organized occasion; measure", ["event"]),
+    "ნამუშევარი": ("piece of work, artwork", ["artwork"]),
+    "ნაშრომი": ("scholarly work, treatise, study", ["treatise", "monograph"]),
+    "მეურნეობა": ("farm; husbandry, economy", ["farm", "husbandry"]),
+    "წარმოშობა": ("origin, descent", ["origin"]),
+    "გასართობი": ("entertainment, amusement", ["entertainment", "amusement"]),
+    "თანამშრომლობა": ("cooperation, collaboration", ["cooperation", "collaboration"]),
+    "დარტყმა": ("blow, strike, hit", ["blow", "strike"]),
+    "დადგენილება": ("resolution, decree", ["decree", "resolution"]),
+    "სახელმძღვანელო": ("textbook, manual", ["textbook", "manual"]),
+    "შეძენა": ("purchase, acquisition", ["purchase", "acquisition"]),
+    "მფრინავი": ("pilot, aviator", ["pilot", "aviator"]),
+    "ნაკრძალი": ("nature reserve, sanctuary", ["reserve", "sanctuary"]),
+    "დამუშავება": ("processing, treatment", ["processing"]),
+    "მოვლა": ("care, maintenance, upkeep", ["care", "maintenance"]),
+    "მხატვრობა": ("painting, murals", ["painting", "mural"]),
+    "ზოლი": ("stripe, strip, band", ["stripe", "strip"]),
+    "შეტევა": ("attack, offensive", ["attack", "offensive"]),
+    "ადგილმდებარეობა": ("location, position", ["location"]),
+    "შენარჩუნება": ("preservation, retention", ["preservation"]),
+    "გადმოწერა": ("download", ["download"]),
+    "არეალი": ("range, habitat area", ["range", "habitat"]),
+    "სიმძლავრე": ("power, capacity of an engine or plant", ["power", "capacity"]),
+    "მაიორი": ("major, military rank", ["major"]),
+    "შეთავაზება": ("offer, proposal", ["offer", "proposal"]),
+    "სამკაული": ("jewelry, ornament", ["jewelry", "ornament"]),
+    "დაჯილდოება": ("awarding, award ceremony", ["award"]),
+    "გამოშვება": ("release, issue; graduating class", ["release", "issue"]),
+    "განთავსება": ("placement, accommodation", ["placement"]),
+    "საძმო": ("brotherhood, fraternity", ["brotherhood", "fraternity"]),
+    "სამიზნე": ("target", ["target"]),
+    "შეგრძნება": ("sensation, feeling", ["sensation", "feeling"]),
+    "გაძლიერება": ("strengthening, amplification", ["strengthening"]),
+    "გზაჯვარედინი": ("crossroads, intersection", ["crossroads", "intersection"]),
+    "ფრონტი": ("front line in a war", ["front"]),
+    "ზრუნვა": ("care, concern", ["care", "concern"]),
+    "შემქმნელი": ("creator", ["creator"]),
+    "მრჩეველი": ("adviser, counselor", ["adviser", "counselor"]),
+    "საფარი": ("cover, covering", ["cover", "covering"]),
+    "პრემიერი": ("premier, prime minister", ["premier"]),
+    "გამგებელი": ("governor, administrator", ["governor", "administrator"]),
+    "კივილი": ("scream, screech", ["scream", "screech"]),
+    "დატვირთვა": ("load, workload", ["load", "workload"]),
+    "შემუშავება": ("development, elaboration", ["development"]),
+    "გადატრიალება": ("coup d'etat, overthrow", ["coup"]),
+    "ნაწყვეტი": ("excerpt, fragment", ["excerpt"]),
+    "სუბიექტი": ("subject", ["subject"]),
+    "თანაავტორი": ("co-author", ["coauthor"]),
+    "შეჭრა": ("invasion, intrusion", ["invasion"]),
+    "ენათმეცნიერი": ("linguist", ["linguist"]),
+    "გარეკანი": ("book cover", ["cover"]),
+    "გამჭვირვალობა": ("transparency", ["transparency"]),
+    "დაკვირვება": ("observation", ["observation"]),
+    "ფირფიტა": ("plate, disc; gramophone record", ["plate", "disc"]),
+    "კლავიში": ("key of a keyboard or piano", ["key"]),
+    "გადაკვეთა": ("intersection, crossing", ["intersection", "crossing"]),
+    "დადგმა": ("staging, theatre production", ["staging", "production"]),
+    "ღვთისმსახურება": ("divine service, liturgy", ["liturgy", "worship"]),
+    "შტამი": ("strain of a virus or bacterium", ["strain"]),
+    "ტემპერამენტი": ("temperament", ["temperament"]),
+    "მოთხოვნილება": ("need, requirement", ["need", "requirement"]),
+    "მღვდელმთავარი": ("bishop, hierarch", ["bishop", "hierarch"]),
+    "გადასახლება": ("exile, deportation", ["exile", "deportation"]),
+    "გადასასვლელი": ("crossing, passage", ["crossing", "passage"]),
+    "საგუშაგო": ("checkpoint, outpost", ["checkpoint", "outpost"]),
+    "ნეშტი": ("mortal remains, relics", ["remains", "relics"]),
+    "წინასწარმეტყველება": ("prophecy", ["prophecy"]),
+    "განქორწინება": ("divorce", ["divorce"]),
+    "სამაროვანი": ("burial ground, necropolis", ["cemetery", "necropolis"]),
+    "სამარხი": ("tomb, grave", ["tomb", "grave"]),
+    "აღრიცხვა": ("registration, accounting", ["registration"]),
+    "ელფერი": ("tinge, shade", ["tinge", "shade"]),
+    "ნარევი": ("mixture", ["mixture"]),
+    "ნაზავი": ("mixture, blend", ["mixture", "blend"]),
+    "განშტოება": ("branch, branching", ["branch"]),
+    "აღლუმი": ("parade", ["parade"]),
+    "ნეტარება": ("bliss", ["bliss"]),
+    "კანცელარია": ("chancellery, office", ["chancellery", "office"]),
+    "დანამატი": ("supplement, add-on, additive", ["supplement", "additive"]),
+    "მშვენიერება": ("beauty", ["beauty"]),
+    "გაძევება": ("expulsion", ["expulsion"]),
+    "სულისკვეთება": ("spirit, ethos", ["spirit"]),
+    "ხუცესი": ("elder, priest", ["priest", "elder"]),
+    "დაბრკოლება": ("obstacle", ["obstacle"]),
+    "სანახაობა": ("spectacle, show", ["spectacle", "show"]),
+    "გასაუბრება": ("interview", ["interview"]),
+    "აღმასვლა": ("ascent, rise", ["ascent"]),
+    "მახარებელი": ("evangelist", ["evangelist"]),
+    "მიმომხილველი": ("columnist, commentator", ["columnist", "commentator"]),
+    "მრწამსი": ("creed, belief", ["creed", "belief"]),
+    "შემოსევა": ("invasion, raid", ["invasion", "raid"]),
+    "სისხლდენა": ("bleeding, hemorrhage", ["bleeding", "hemorrhage"]),
+    "მეღვინეობა": ("winemaking", ["winemaking", "viticulture"]),
+    "მდგრადობა": ("stability, sustainability", ["stability", "sustainability"]),
+    "გაუარესება": ("deterioration, worsening", ["deterioration"]),
+    "თქმულება": ("legend, tale", ["legend", "tale"]),
+    "მიმდევრობა": ("sequence", ["sequence"]),
+    "ჩანახატი": ("sketch", ["sketch"]),
+    "დანაკლისი": ("deficit, shortfall", ["deficit", "shortage"]),
+    "ტექნოლოგია": ("technology", ["technology"]),
+    "ტრადიცია": ("tradition", ["tradition"]),
+    "გამოცანა": ("riddle, puzzle", ["riddle", "puzzle"]),
+    "ქანდაკება": ("sculpture, statue", ["sculpture", "statue"]),
+    "რეკომენდაცია": ("recommendation", ["recommendation"]),
+    "ვარიანტი": ("variant, option", ["variant", "option"]),
+    "შეზღუდვა": ("restriction, limitation", ["restriction", "limitation"]),
+    "კონსულტაცია": ("consultation", ["consultation"]),
+    "ინიციატივა": ("initiative", ["initiative"]),
+    "შთაბეჭდილება": ("impression", ["impression"]),
+    "უმცირესობა": ("minority", ["minority"]),
+    "ცერემონია": ("ceremony", ["ceremony"]),
+    "აქსესუარი": ("accessory", ["accessory"]),
+}
+for _w, (_gloss, _heads) in KA_MISSING_NOUNS.items():
+    KA_EXTRA_LEMMAS.setdefault(_w, ("noun", _gloss, _heads))
+
+# Per-target off-sense anchors: the English bridge maps a Georgian word onto an ambiguous
+# English headword, dragging in the wrong sense (penguin -> Penguin Books, spring -> water
+# spring, supra "table" -> data table). The mean of these anchor words is projected out of
+# the target vector in every signal.
+KA_OFF_SENSE: Dict[str, Tuple[str, ...]] = {
+    "პინგვინი": ("წიგნი", "რომანი", "გამომცემლობა"),
+    "გაზაფხული": ("წყარო", "ზამბარა", "სემესტრი"),
+    "სუფრა": ("ცხრილი", "დაფა"),
+    "ქოლგა": ("ორგანიზაცია",),          # umbrella organization
+    "დათვი": ("ატარებს", "იტანს"),       # to bear = to carry / endure
+    "გული": ("სკივრი",),                 # chest = box
+}
 
 EN_GLOSS_STOPWORDS = {
     "the", "and", "for", "with", "from", "that", "this", "one", "who", "which",
@@ -139,7 +397,7 @@ DEFAULT_KA_TARGETS = [
     "წვიმა",       # rain
     "თოვლი",       # snow
     "ქარი",        # wind
-    "ჭექა" if False else "ელვა",  # lightning
+    "ელვა",        # lightning
     # Georgian Places, Culture & Food
     "თბილისი",     # Tbilisi
     "ბათუმი",      # Batumi
@@ -183,6 +441,57 @@ DEFAULT_KA_TARGETS = [
     "ბაღი",        # garden
     "ალმასი",      # diamond
     "კინო",        # cinema
+    # --- Added in the 100-puzzle expansion. Always APPEND new targets: practice numbers are
+    # --- persisted in manifest.json and the backend database, so existing ones must not move.
+    # Georgian food & culture
+    "ხაჭაპური",    # khachapuri
+    "ხინკალი",     # khinkali
+    "ჩურჩხელა",    # churchkhela
+    "სუფრა",       # supra (feast)
+    "თამადა",      # tamada (toastmaster)
+    "ქვევრი",      # qvevri (clay wine vessel)
+    "ჩოხა",        # chokha
+    "რთველი",      # grape harvest
+    "ანბანი",      # alphabet
+    "ყველი",       # cheese
+    "თაფლი",       # honey
+    "ნიგოზი",      # walnut
+    "ბროწეული",    # pomegranate
+    "ვაშლი",       # apple
+    # Georgian places
+    "სვანეთი",     # Svaneti
+    "კახეთი",      # Kakheti
+    "ქუთაისი",     # Kutaisi
+    "მცხეთა",      # Mtskheta
+    "მტკვარი",     # Mtkvari (Kura) river
+    "ყაზბეგი",     # Kazbegi
+    # Everyday life
+    "სახლი",       # house
+    "ოჯახი",       # family
+    "სკოლა",       # school
+    "ექიმი",       # doctor
+    "მასწავლებელი", # teacher
+    "ბებია",       # grandmother
+    "სოფელი",      # village
+    "ძაღლი",       # dog
+    "კატა",        # cat
+    "ფეხბურთი",    # football
+    "ჭადრაკი",     # chess
+    "მატარებელი",  # train
+    "თვითმფრინავი", # airplane
+    "ტელეფონი",    # telephone
+    "ოქრო",        # gold
+    "გული",        # heart
+    "ვარსკვლავი",  # star
+    "ცისარტყელა",  # rainbow
+    "ჩანჩქერი",    # waterfall
+    "ტბა",         # lake
+    "ზამთარი",     # winter
+    "გაზაფხული",   # spring
+    "ლომი",        # lion
+    "ფუტკარი",     # bee
+    "ეკლესია",     # church
+    "ზღაპარი",     # fairy tale
 ]
 
 
@@ -192,15 +501,31 @@ def compute_vocab_hash(vocab: List[str]) -> str:
 
 
 class KaikkiLemmaEntry:
-    __slots__ = ("word", "is_proper", "has_common_pos", "glosses", "en_headwords", "forms")
+    __slots__ = (
+        "word", "is_proper", "has_common_pos", "is_geo", "n_senses", "n_bad_senses",
+        "n_derog_senses", "glosses", "en_headwords", "forms",
+    )
 
     def __init__(self, word: str) -> None:
         self.word = word
         self.is_proper = False
         self.has_common_pos = False
+        self.is_geo = False
+        # Real (non-inflection) senses, and how many carry vulgar/offensive or derogatory tags
+        self.n_senses = 0
+        self.n_bad_senses = 0
+        self.n_derog_senses = 0
         self.glosses: List[str] = []
         self.en_headwords: List[str] = []
         self.forms: Set[str] = set()
+
+    @property
+    def offensive_only(self) -> bool:
+        return self.n_senses > 0 and self.n_bad_senses == self.n_senses
+
+    @property
+    def hint_unsafe(self) -> bool:
+        return self.n_bad_senses > 0 or (self.n_senses > 0 and self.n_derog_senses == self.n_senses)
 
 
 def parse_kaikki_georgian() -> Tuple[Dict[str, KaikkiLemmaEntry], Dict[str, str]]:
@@ -213,6 +538,12 @@ def parse_kaikki_georgian() -> Tuple[Dict[str, KaikkiLemmaEntry], Dict[str, str]
     t0 = time.time()
     lemmas: Dict[str, KaikkiLemmaEntry] = {}
     explicit_form_map: Dict[str, str] = {}
+    # Verbal nouns (masdars) such as თამაში "game", ცურვა "swimming", ნადირობა "hunting".
+    # Wiktionary files them only as "verbal noun of <verb>", but players use them as ordinary
+    # nouns, so they become their own lemmas instead of collapsing into the finite verb
+    # (otherwise typing თამაში would be shown as თამაშობს "plays").
+    masdar_of: Dict[str, str] = {}
+    masdar_forms: Dict[str, Set[str]] = defaultdict(set)
 
     allowed_pos = {"noun", "verb", "adj", "adv", "name", "num"}
 
@@ -229,6 +560,8 @@ def parse_kaikki_georgian() -> Tuple[Dict[str, KaikkiLemmaEntry], Dict[str, str]
             senses = obj.get("senses") or []
             real_glosses: List[str] = []
             pure_inflection_targets: List[str] = []
+            n_bad = n_derog = 0
+            sense_is_geo = False
 
             for s in senses:
                 f_of = s.get("form_of")
@@ -239,7 +572,7 @@ def parse_kaikki_georgian() -> Tuple[Dict[str, KaikkiLemmaEntry], Dict[str, str]
                     for phrase in (
                         "inflection of", "plural of", "genitive of", "dative of",
                         "ergative of", "instrumental of", "adverbial of", "vocative of",
-                        "postpositional of", "verbal noun of" if False else "__never__",
+                        "postpositional of",
                     )
                 )
                 if is_inflection_sense:
@@ -247,13 +580,28 @@ def parse_kaikki_georgian() -> Tuple[Dict[str, KaikkiLemmaEntry], Dict[str, str]
                         base_w = (f_of[0].get("word") or "").strip()
                         if KA_WORD_RE.match(base_w) and base_w != w:
                             pure_inflection_targets.append(base_w)
+                            if pos == "noun" and "verbal noun of" in g_joined.lower():
+                                masdar_of.setdefault(w, base_w)
                 elif g_joined:
                     real_glosses.append(g_joined)
+                    s_tags = set(s.get("tags") or [])
+                    n_bad += bool(s_tags & BAD_SENSE_TAGS)
+                    n_derog += "derogatory" in s_tags
+                    if pos == "name" and not PERSON_SENSE_RE.search(g_joined):
+                        cats = [c.get("name", "") if isinstance(c, dict) else str(c)
+                                for c in (s.get("categories") or [])]
+                        if GEO_GLOSS_RE.search(g_joined.lower()) or any(GEO_CATEGORY_RE.match(c) for c in cats):
+                            sense_is_geo = True
 
             if not real_glosses:
                 # Pure inflected surface entry -> record in explicit_form_map
                 if pure_inflection_targets:
                     explicit_form_map.setdefault(w, pure_inflection_targets[0])
+                if w in masdar_of:
+                    for fm_obj in obj.get("forms") or []:
+                        fm = (fm_obj.get("form") or "").strip()
+                        if KA_WORD_RE.match(fm) and fm != w and fm not in KA_STOPWORDS:
+                            masdar_forms[w].add(fm)
                 continue
 
             entry = lemmas.get(w)
@@ -263,8 +611,12 @@ def parse_kaikki_georgian() -> Tuple[Dict[str, KaikkiLemmaEntry], Dict[str, str]
 
             if pos == "name":
                 entry.is_proper = True
+                entry.is_geo = entry.is_geo or sense_is_geo
             else:
                 entry.has_common_pos = True
+            entry.n_senses += len(real_glosses)
+            entry.n_bad_senses += n_bad
+            entry.n_derog_senses += n_derog
 
             for g in real_glosses[:4]:
                 if g not in entry.glosses:
@@ -290,13 +642,57 @@ def parse_kaikki_georgian() -> Tuple[Dict[str, KaikkiLemmaEntry], Dict[str, str]
                     entry.forms.add(fm)
                     explicit_form_map.setdefault(fm, w)
 
+    # Promote verbal nouns to lemmas, borrowing the verb's English glosses for the bridges.
+    # The masdar -> verb entry stays in explicit_form_map on purpose: if the masdar makes it
+    # into the vocabulary the alias layer skips it, and if it is too rare it still falls back
+    # to aliasing onto its verb (as before) instead of becoming "not in dictionary".
+    promoted_masdars = 0
+    for m, verb in masdar_of.items():
+        if m in lemmas:
+            # Already a lemma with its own senses (e.g. თამაში "game")
+            continue
+        if m in KA_HARD_BLOCKLIST:
+            continue
+        verb_entry = lemmas.get(verb)
+        if verb_entry is None or not verb_entry.glosses:
+            continue
+        entry = KaikkiLemmaEntry(m)
+        entry.has_common_pos = True
+        entry.glosses = list(verb_entry.glosses[:3])
+        entry.en_headwords = list(verb_entry.en_headwords)
+        # A masdar inherits its verb's register (the verbal noun of a vulgar verb is vulgar too)
+        entry.n_senses = verb_entry.n_senses
+        entry.n_bad_senses = verb_entry.n_bad_senses
+        entry.n_derog_senses = verb_entry.n_derog_senses
+        entry.forms = set(masdar_forms.get(m, ()))
+        lemmas[m] = entry
+        promoted_masdars += 1
+        for fm in entry.forms:
+            # The masdar's own case forms (თამაშის, თამაშში) belong to the masdar
+            if explicit_form_map.get(fm) in (None, verb):
+                explicit_form_map[fm] = m
+
+    # Hand-curated entries for well-known words that Kaikki lacks entirely
+    for w, (pos, gloss, heads) in KA_EXTRA_LEMMAS.items():
+        if w in lemmas:
+            continue
+        entry = KaikkiLemmaEntry(w)
+        entry.is_proper = pos == "name"
+        entry.has_common_pos = pos != "name"
+        entry.glosses = [gloss]
+        entry.n_senses = 1
+        entry.en_headwords = list(heads)
+        lemmas[w] = entry
+        explicit_form_map.pop(w, None)
+
     # Remove postpositional / adverbial surface forms (e.g. ცეცხლში, თბილისში, ნაპირთან,
     # ზღვისკენ, მუსიკალურად) that Wiktionary also listed with a gloss like "in Tbilisi",
     # whenever they are already an explicit declension/postposition form of another lemma!
     postpos_endings = ("ში", "ზე", "თან", "კენ", "იდან", "დან", "გან", "ვით", "თვის", "ურად")
     for fm, base_w in list(explicit_form_map.items()):
         if fm in lemmas and base_w in lemmas and fm != base_w:
-            if fm.endswith(postpos_endings):
+            # Verbal nouns merely end in -ში by coincidence (თამაში "game" is not "in თამა")
+            if fm.endswith(postpos_endings) and fm not in masdar_of:
                 del lemmas[fm]
 
     # If an entry has both common POS and proper name, treat as common
@@ -305,7 +701,8 @@ def parse_kaikki_georgian() -> Tuple[Dict[str, KaikkiLemmaEntry], Dict[str, str]
             entry.is_proper = False
 
     print(
-        f"Parsed Kaikki Georgian: {len(lemmas):,} canonical lemmas, "
+        f"Parsed Kaikki Georgian: {len(lemmas):,} canonical lemmas "
+        f"(+{promoted_masdars} verbal nouns, +{len(KA_EXTRA_LEMMAS)} curated), "
         f"{len(explicit_form_map):,} explicit inflected forms in {time.time() - t0:.1f}s."
     )
     return lemmas, explicit_form_map
@@ -355,6 +752,10 @@ def strip_georgian_morphology(word: str, known_lemmas: Set[str]) -> Optional[str
     for suf in KA_SUFFIXES:
         if word.endswith(suf) and len(word) - len(suf) >= 2:
             stem = word[: -len(suf)]
+            # 0. A stem that still ends in -ი belongs to an -ია noun (ტექნოლოგი-ები ->
+            # ტექნოლოგია); consonant-stem nouns drop their -ი (ტექნოლოგ-ები -> ტექნოლოგი).
+            if stem.endswith("ი") and stem + "ა" in known_lemmas and stem + "ა" != word:
+                return stem + "ა"
             # 1. Consonant stem + nominative -ი (ცეცხლ-ში -> ცეცხლი, ბავშვ-ები -> ბავშვი)
             cand_i = stem + "ი"
             if cand_i in known_lemmas and cand_i != word:
@@ -465,16 +866,45 @@ def build_georgian_pack(
     lemma_effective_zipf: Dict[str, float] = {}
     pooled_ft_raw: Dict[str, np.ndarray] = {}
 
+    # Vulgar-only / slur-only words never enter the vocabulary, and their surface forms are
+    # never aliased onto another lemma either.
+    auto_blocked = {w for w, e in lemmas.items() if e.offensive_only and w not in KA_FORCE_INCLUDE}
+    blocked = KA_HARD_BLOCKLIST | auto_blocked
+
+    # Kaikki also gives some inflected forms an entry of their own (წვერები, შუადღით, ჭკვიანად,
+    # ადამიანებისადმი). Fold them into their base word, so they are accepted as that word,
+    # unless the form is clearly more common than its base: then it has become a word in its
+    # own right (ნაკლები "less", მანამდე "before that", ზაგრები "Zagreb").
+    fold_to: Dict[str, str] = {}
+    for fm, base in explicit_form_map.items():
+        if (fm in lemmas and base in lemmas and fm != base and fm.endswith(INFLECTED_LEMMA_ENDINGS)
+                and fm not in KA_FORCE_INCLUDE and fm not in KA_EXTRA_LEMMAS and fm not in DEFAULT_KA_TARGETS
+                and zipf_ka.get(fm, 0.0) <= zipf_ka.get(base, 0.0) + 0.3
+                # used like its base (დღემდე "to this day" is not used like დღე "day")
+                and cos_ft(fm, base) >= 0.30):
+            fold_to[fm] = base
+    folded: Set[str] = set(fold_to)
+    # The folded entry's own forms (საიდუმლოებში of საიდუმლოები) follow it to the base word
+    for fm, target in list(explicit_form_map.items()):
+        hops = 0
+        while target in fold_to and hops < 4:
+            target = fold_to[target]
+            hops += 1
+        if hops and target != fm:
+            explicit_form_map[fm] = target
+
     for w, entry in lemmas.items():
-        if w in KA_STOPWORDS or w in KA_HARD_BLOCKLIST:
+        if w in KA_STOPWORDS or w in blocked or w in folded:
             continue
-        # Skip obscure personal names while keeping major places & common words
         base_z = zipf_ka.get(w, 0.0)
         form_zs = [zipf_ka[fm] for fm in entry.forms if fm in zipf_ka]
         eff_z = max([base_z] + [fz - 0.15 for fz in form_zs])
-        if eff_z < MIN_KA_ZIPF:
+        forced = w in KA_FORCE_INCLUDE or w in KA_EXTRA_LEMMAS or w in DEFAULT_KA_TARGETS
+        if eff_z < MIN_KA_ZIPF and not forced:
             continue
-        if entry.is_proper and eff_z < 3.15 and w not in DEFAULT_KA_TARGETS:
+        # Skip obscure personal names while keeping well-known places & common words
+        min_proper = MIN_KA_GEO_ZIPF if entry.is_geo else MIN_KA_PROPER_ZIPF
+        if entry.is_proper and eff_z < min_proper and not forced:
             continue
 
         # Build Inflection-Pooled fastText vector for lemma w!
@@ -515,15 +945,24 @@ def build_georgian_pack(
     aliases: Dict[str, str] = {}
     # Layer 1: Explicit Kaikki declension/conjugation forms
     for fm, target_lemma in explicit_form_map.items():
-        if fm in vocab_set or fm in KA_STOPWORDS or fm in KA_HARD_BLOCKLIST:
+        if fm in vocab_set or fm in KA_STOPWORDS or fm in blocked:
             continue
         if target_lemma in vocab_set and fm != target_lemma:
-            if cos_ft(fm, target_lemma) >= 0.30:
-                aliases[fm] = target_lemma
+            # Wiktionary files -ით words such as სუნთქვით / კითხვით only as the short form of an
+            # adjective (სუნთქვითი "respiratory"), but players mean the noun's instrumental case
+            # ("by breathing" -> სუნთქვა). Every other form keeps Wiktionary's target: broader
+            # overrides misread abstract nouns (თავისუფლების "of freedom" is not თავისუფალი).
+            best = target_lemma
+            if target_lemma == fm + "ი" and fm.endswith("ით"):
+                alt = strip_georgian_morphology(fm, vocab_set)
+                if alt and alt != target_lemma and alt != fm:
+                    best = alt
+            if cos_ft(fm, best) >= 0.30:
+                aliases[fm] = best
 
     # Layer 2: Productive suffix/postposition stripper across all fastText Georgian surface forms
     for surface_w in ft_vecs:
-        if surface_w in vocab_set or surface_w in aliases or surface_w in KA_STOPWORDS or surface_w in KA_HARD_BLOCKLIST:
+        if surface_w in vocab_set or surface_w in aliases or surface_w in KA_STOPWORDS or surface_w in blocked:
             continue
         cand_lemma = strip_georgian_morphology(surface_w, vocab_set)
         if cand_lemma and cand_lemma in vocab_set:
@@ -540,7 +979,8 @@ def build_georgian_pack(
         entry = lemmas[w]
         if entry.is_proper:
             proper_indices.append(idx)
-        if w in KA_HINT_BLOCKLIST or lemma_effective_zipf[w] < MIN_HINT_ZIPF or len(w) <= 2:
+        if (w in KA_HINT_BLOCKLIST or entry.hint_unsafe
+                or lemma_effective_zipf[w] < MIN_HINT_ZIPF or len(w) <= 2):
             hint_blocked.append(idx)
 
     # Save vocabulary, stopwords, aliases, and hint_meta
@@ -558,10 +998,16 @@ def build_georgian_pack(
         encoding="utf-8",
     )
 
+    curated_in = sum(1 for w in KA_EXTRA_LEMMAS if w in vocab_set)
+    curated_missing = sorted(w for w in KA_EXTRA_LEMMAS if w not in vocab_set and w not in blocked)
     print(
-        f"Georgian canonical vocab: {len(vocab):,} lemmas | "
-        f"Aliases: {len(aliases):,} | Hint-eligible: {len(vocab) - len(hint_blocked):,}"
+        f"Georgian canonical vocab: {len(vocab):,} lemmas "
+        f"({sum(1 for w in vocab if lemmas[w].is_geo):,} places, {curated_in} curated) | "
+        f"Aliases: {len(aliases):,} | Hint-eligible: {len(vocab) - len(hint_blocked):,} | "
+        f"Blocked as vulgar/slur: {len(blocked):,} | Inflected entries folded: {len(folded):,}"
     )
+    if curated_missing:
+        print(f"Warning: curated words without a fastText vector were left out: {curated_missing}")
 
     # Precompute Signal 1: Inflection-Pooled fastText ABTT matrix
     ft_mat = np.vstack([pooled_ft_raw[w] for w in vocab]).astype(np.float32)
@@ -696,12 +1142,12 @@ def build_georgian_pack(
     def rank_ka_target(target_w: str, w_cfg: Dict[str, float] = DEFAULT_WEIGHTS) -> List[int]:
         t_idx = word_to_idx[target_w]
 
-        # Project out Penguin Books corporate homonym on პინგვინი
+        # Project out English homonyms that leak in through the translation bridge
         ft_t = X_ft[t_idx]
         nb_t = nb_bridge_mat[t_idx]
         gl_t = gl_bridge_mat[t_idx]
-        if target_w == "პინგვინი":
-            off_ka = [word_to_idx[ow] for ow in ("წიგნი", "რომანი", "გამომცემლობა") if ow in word_to_idx]
+        if target_w in KA_OFF_SENSE:
+            off_ka = [word_to_idx[ow] for ow in KA_OFF_SENSE[target_w] if ow in word_to_idx]
             if off_ka:
                 for name_ref, mat_ref in (("ft", X_ft), ("nb", nb_bridge_mat), ("gl", gl_bridge_mat)):
                     u = np.mean([mat_ref[i] for i in off_ka], axis=0).astype(np.float32)
@@ -764,24 +1210,56 @@ def build_georgian_pack(
         if not is_proper_arr[t_idx]:
             combined = combined - np.where(is_proper_arr, w_cfg["proper_penalty"], 0.0).astype(np.float32)
 
+        # The off-sense anchors themselves also arrive through the WordNet graph and the
+        # gloss TF-IDF (წყარო's headword is literally "spring"), which projection cannot
+        # reach, so demote them explicitly.
+        for ow in KA_OFF_SENSE.get(target_w, ()):
+            if ow in word_to_idx:
+                combined[word_to_idx[ow]] -= 2.0
+
         combined[t_idx] = 1e9
         return np.argsort(-combined, kind="mergesort").tolist()
 
-    # Generate target rankings
-    all_targets = list(DEFAULT_KA_TARGETS)
-    for et in extra_targets or []:
-        et = et.strip()
+    # Generate target rankings with STABLE practice numbers: the backend stores
+    # (lang, practice_number) per word, so an existing word must keep its id forever and new
+    # words (DEFAULT_KA_TARGETS additions or --words) are appended after the highest id.
+    # Targets from earlier --words runs are kept because they are read back from the manifest.
+    manifest_path = PACK_DIR / "manifest.json"
+    existing_ids: Dict[str, int] = {}
+    if manifest_path.exists():
+        for g in json.loads(manifest_path.read_text(encoding="utf-8")).get("games", []):
+            existing_ids[str(g["word"])] = int(g["id"])
+
+    all_targets = sorted(existing_ids, key=existing_ids.get)
+    for et in list(DEFAULT_KA_TARGETS) + [w.strip() for w in (extra_targets or [])]:
         if et and et not in all_targets:
             all_targets.append(et)
 
-    valid_targets = [w for w in all_targets if w in word_to_idx]
     skipped = [w for w in all_targets if w not in word_to_idx]
     if skipped:
-        print(f"Warning: skipped Georgian targets not in vocab: {skipped}")
+        lost = [w for w in skipped if w in existing_ids]
+        if lost:
+            raise SystemExit(
+                f"Existing Georgian puzzles dropped out of the vocabulary: {lost}. "
+                "Add them to KA_FORCE_INCLUDE (players may have attempts on them)."
+            )
+        print(f"Warning: skipped new Georgian targets not in vocab: {skipped}")
+
+    next_id = max(existing_ids.values(), default=0) + 1
+    target_ids: List[Tuple[int, str]] = []
+    for w in all_targets:
+        if w not in word_to_idx:
+            continue
+        if w in existing_ids:
+            target_ids.append((existing_ids[w], w))
+        else:
+            target_ids.append((next_id, w))
+            next_id += 1
+    target_ids.sort()
 
     games_list: List[Dict[str, object]] = []
     t_gen = time.time()
-    for gid, target in enumerate(valid_targets, start=1):
+    for gid, target in target_ids:
         order = rank_ka_target(target)
         out_path = RANKINGS_DIR / f"{target}.json"
         out_path.write_text(
@@ -793,9 +1271,8 @@ def build_georgian_pack(
             encoding="utf-8",
         )
         games_list.append({"id": gid, "word": target})
-        if target in ("ცეცხლი", "ზღვა", "თბილისი", "ღვინო", "მთა", "მუსიკა", "პინგვინი"):
-            top12 = [vocab[i] for i in order[1:13]]
-            print(f"  [{target:10s}] top 12: {', '.join(top12)}")
+        top12 = [vocab[i] for i in order[1:13]]
+        print(f"  #{gid:<3d} [{target}] top 12: {', '.join(top12)}")
 
     # Clean up stale ranking files
     active_files = {f"{g['word']}.json" for g in games_list}

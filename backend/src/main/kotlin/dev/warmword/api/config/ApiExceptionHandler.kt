@@ -1,5 +1,6 @@
 package dev.warmword.api.config
 
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.MethodArgumentNotValidException
@@ -29,6 +30,12 @@ class ApiExceptionHandler {
         val firstMsg = ex.bindingResult.fieldErrors.firstOrNull()?.defaultMessage ?: "Invalid request."
         return ResponseEntity.badRequest().body(ApiErrorResponse("VALIDATION_ERROR", firstMsg))
     }
+
+    // e.g. a double-clicked guess hitting UNIQUE (attempt_id, word): answer 409, not a 500
+    @ExceptionHandler(DataIntegrityViolationException::class)
+    fun handleConflict(ex: DataIntegrityViolationException): ResponseEntity<ApiErrorResponse> =
+        ResponseEntity.status(HttpStatus.CONFLICT)
+            .body(ApiErrorResponse("CONFLICT", "That request overlapped with another one — please try again."))
 
     @ExceptionHandler(NoSuchElementException::class)
     fun handleNotFound(ex: NoSuchElementException): ResponseEntity<ApiErrorResponse> =

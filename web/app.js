@@ -51,7 +51,21 @@
       lbDailyTab: "Today's Daily",
       lbStreaksTab: "All-Time Solvers",
       lbEmpty: "No registered solves yet today — be the first!",
+      lbEmptyAllTime: "No daily wins recorded yet.",
       lbPrompt: "Sign in so your daily solves appear on the leaderboard.",
+      confirmGiveUp: "Give up today's daily? This can't be undone and won't count on the leaderboard.",
+      dailyTileTitle: "Today's daily — play it in Daily mode",
+      newDailyReady: "A new daily puzzle is ready!",
+      dailyOnlyMoved: "That word is today's daily — switched to Daily mode.",
+      errors: {
+        RATE_LIMITED: "Too many requests — please slow down for a minute.",
+        PUZZLE_FINISHED: "This puzzle is already finished.",
+        USERNAME_TAKEN: "That username is already taken.",
+        INVALID_CREDENTIALS: "Invalid username or password.",
+        PASSWORD_TOO_LONG: "Password is too long (max 72 bytes).",
+        CONFLICT: "That overlapped with another request — please try again.",
+        UPSTREAM_UNAVAILABLE: "Game server is waking up — please retry in a few seconds.",
+      },
       colRank: "#",
       colPlayer: "Player",
       colGuesses: "Guesses",
@@ -129,7 +143,23 @@
       lbDailyTab: "დღის შედეგები",
       lbStreaksTab: "ყველა დროის",
       lbEmpty: "დღეს ჯერ არავის გამოუცნია — იყავი პირველი!",
+      lbEmptyAllTime: "დღის მოგებები ჯერ არ არის.",
       lbPrompt: "შედი ანგარიშზე, რომ შენი შედეგი ლიდერბორდზე გამოჩნდეს.",
+      confirmGiveUp: "ნამდვილად ნებდები დღის სიტყვაზე? ამის გაუქმება შეუძლებელია და ლიდერბორდზე არ ჩაითვლება.",
+      dailyTileTitle: "დღევანდელი სიტყვა — ითამაშე „დღის სიტყვის“ რეჟიმში",
+      newDailyReady: "ახალი დღის სიტყვა მზადაა!",
+      dailyOnlyMoved: "ეს სიტყვა დღევანდელი დღის სიტყვაა — გადაერთე „დღის სიტყვაზე“.",
+      errors: {
+        RATE_LIMITED: "ძალიან ბევრი მოთხოვნაა — გთხოვ, ერთი წუთით შეანელე.",
+        PUZZLE_FINISHED: "ეს თავსატეხი უკვე დასრულებულია.",
+        USERNAME_TAKEN: "ეს მომხმარებლის სახელი დაკავებულია.",
+        INVALID_CREDENTIALS: "არასწორი მომხმარებლის სახელი ან პაროლი.",
+        PASSWORD_TOO_LONG: "პაროლი ძალიან გრძელია (მაქს. 72 ბაიტი; ქართული ასო = 3 ბაიტი).",
+        VALIDATION_ERROR: "შეამოწმე შეყვანილი მონაცემები (სახელი: 3–24 ლათინური ასო/ციფრი/_, პაროლი: მინ. 8 სიმბოლო).",
+        CONFLICT: "მოთხოვნა სხვა მოთხოვნას დაემთხვა — სცადე თავიდან.",
+        UPSTREAM_UNAVAILABLE: "სერვერი იღვიძებს — სცადე რამდენიმე წამში.",
+        NOT_FOUND: "ვერ მოიძებნა.",
+      },
       colRank: "#",
       colPlayer: "მოთამაშე",
       colGuesses: "მცდელობა",
@@ -261,7 +291,8 @@
   let prefs = loadPrefs();
   let currentLang = prefs.lang || "en";
   let currentMode = prefs.mode || "daily"; // "daily" | "practice"
-  let currentPracticeNum = prefs.practiceNum || 1;
+  const practiceNumByLang = prefs.practiceNumByLang; // remembered per language
+  let currentPracticeNum = practiceNumByLang[currentLang] || 1;
   let currentUser = null; // { id, username, email } | null
   let currentPuzzle = null; // PuzzleStateDto from server
   let practiceCatalog = []; // PracticeItemDto[]
@@ -273,34 +304,54 @@
     return I18N[currentLang] || I18N.en;
   }
 
+  function validPracticeNum(n) {
+    return Number.isInteger(n) && n > 0 ? n : 1;
+  }
+
   function loadPrefs() {
     try {
       const raw = localStorage.getItem(PREFS_KEY);
       if (raw) {
         const p = JSON.parse(raw);
         if (p && typeof p === "object") {
+          const lang = p.lang === "ka" ? "ka" : "en";
+          const byLang = { en: 1, ka: 1 };
+          if (p.practiceNumByLang && typeof p.practiceNumByLang === "object") {
+            byLang.en = validPracticeNum(p.practiceNumByLang.en);
+            byLang.ka = validPracticeNum(p.practiceNumByLang.ka);
+          } else {
+            byLang[lang] = validPracticeNum(p.practiceNum); // pre-per-language prefs
+          }
           return {
-            lang: p.lang === "ka" ? "ka" : "en",
+            lang,
             mode: p.mode === "practice" ? "practice" : "daily",
-            practiceNum: Number.isInteger(p.practiceNum) && p.practiceNum > 0 ? p.practiceNum : 1,
+            practiceNumByLang: byLang,
           };
         }
       }
     } catch (_) {}
-    return { lang: "en", mode: "daily", practiceNum: 1 };
+    return { lang: "en", mode: "daily", practiceNumByLang: { en: 1, ka: 1 } };
   }
 
   function savePrefs() {
+    practiceNumByLang[currentLang] = currentPracticeNum;
     try {
       localStorage.setItem(
         PREFS_KEY,
         JSON.stringify({
           lang: currentLang,
           mode: currentMode,
-          practiceNum: currentPracticeNum,
+          practiceNumByLang,
         })
       );
     } catch (_) {}
+  }
+
+  /** Localized text for an API error: Georgian players should not get English server text. */
+  function errorText(err) {
+    const map = t().errors || {};
+    if (err && err.code && map[err.code]) return map[err.code];
+    return (err && err.message) || "Request failed.";
   }
 
   async function apiFetch(path, options = {}) {
@@ -581,7 +632,33 @@
         els.guessInput.focus();
       }
     } catch (err) {
-      setFeedback(err.message || "Could not load puzzle.", "error");
+      if (err.code === "DAILY_ONLY" && currentMode === "practice") {
+        await switchToDaily(t().dailyOnlyMoved);
+        return;
+      }
+      setFeedback(errorText(err) || "Could not load puzzle.", "error");
+    }
+  }
+
+  async function switchToDaily(message) {
+    currentMode = "daily";
+    savePrefs();
+    await loadActivePuzzle();
+    if (message) setFeedback(message, "info");
+  }
+
+  /**
+   * Shared error handling for guess / hint / give-up. A tab left open past midnight gets
+   * NOT_TODAYS_DAILY from the server; a practice tile that became today's daily gets
+   * DAILY_ONLY. Both recover by loading the current daily instead of showing an error.
+   */
+  async function handleActionError(err) {
+    if (err.code === "NOT_TODAYS_DAILY") {
+      await switchToDaily(t().newDailyReady);
+    } else if (err.code === "DAILY_ONLY") {
+      await switchToDaily(t().dailyOnlyMoved);
+    } else {
+      setFeedback(errorText(err), "error");
     }
   }
 
@@ -628,7 +705,8 @@
         setFeedback("");
       }
     } catch (err) {
-      setFeedback(err.message, "error");
+      busy = false;
+      await handleActionError(err);
     } finally {
       busy = false;
       render();
@@ -650,7 +728,8 @@
       currentPuzzle = res.puzzle;
       setFeedback(t().hintRevealed(res.word, res.rank), "info");
     } catch (err) {
-      setFeedback(err.message, "error");
+      busy = false;
+      await handleActionError(err);
     } finally {
       busy = false;
       render();
@@ -659,6 +738,8 @@
 
   async function giveUp() {
     if (!currentPuzzle || busy || currentPuzzle.status !== "IN_PROGRESS") return;
+    // The daily is one attempt per day, so a mis-click on "Give Up" should not end it
+    if (currentPuzzle.mode === "daily" && !window.confirm(t().confirmGiveUp)) return;
     busy = true;
     try {
       const isDaily = currentPuzzle.mode === "daily";
@@ -668,7 +749,8 @@
       );
       setFeedback("");
     } catch (err) {
-      setFeedback(err.message, "error");
+      busy = false;
+      await handleActionError(err);
     } finally {
       busy = false;
       render();
@@ -702,6 +784,17 @@
         if (item.status === "SOLVED") {
           tile.classList.add("solved");
         }
+        if (item.isTodaysDaily) {
+          // Locked server-side too: practice must not reveal today's daily answer
+          tile.classList.add("is-daily");
+          tile.title = t().dailyTileTitle;
+          tile.addEventListener("click", () => {
+            closeModal(els.pickerModal);
+            switchToDaily();
+          });
+          els.gameGrid.appendChild(tile);
+          continue;
+        }
         tile.addEventListener("click", () => {
           closeModal(els.pickerModal);
           currentMode = "practice";
@@ -712,7 +805,7 @@
         els.gameGrid.appendChild(tile);
       }
     } catch (err) {
-      setFeedback(err.message, "error");
+      setFeedback(errorText(err), "error");
     }
   }
 
@@ -720,10 +813,9 @@
     try {
       const data = await apiFetch(`/api/v1/puzzles/${currentLang}/practice`);
       practiceCatalog = data.puzzles || [];
-      const unplayed = practiceCatalog.filter(
-        (p) => !p.status && p.number !== currentPracticeNum
-      );
-      const pool = unplayed.length > 0 ? unplayed : practiceCatalog;
+      const playable = practiceCatalog.filter((p) => !p.isTodaysDaily);
+      const unplayed = playable.filter((p) => !p.status && p.number !== currentPracticeNum);
+      const pool = unplayed.length > 0 ? unplayed : playable;
       if (pool.length > 0) {
         const chosen = pool[Math.floor(Math.random() * pool.length)];
         currentMode = "practice";
@@ -732,7 +824,7 @@
         await loadActivePuzzle();
       }
     } catch (err) {
-      setFeedback(err.message, "error");
+      setFeedback(errorText(err), "error");
     }
   }
 
@@ -798,7 +890,7 @@
         if (!entries || entries.length === 0) {
           const empty = document.createElement("div");
           empty.className = "lb-empty";
-          empty.textContent = tr.lbEmpty;
+          empty.textContent = tr.lbEmptyAllTime;
           els.lbContent.appendChild(empty);
           return;
         }
@@ -836,7 +928,7 @@
     } catch (err) {
       const empty = document.createElement("div");
       empty.className = "lb-empty";
-      empty.textContent = err.message;
+      empty.textContent = errorText(err);
       els.lbContent.appendChild(empty);
     }
   }
@@ -891,8 +983,9 @@
     btn.addEventListener("click", () => {
       const nextLang = btn.dataset.lang;
       if (nextLang && nextLang !== currentLang) {
+        practiceNumByLang[currentLang] = currentPracticeNum;
         currentLang = nextLang;
-        currentPracticeNum = 1;
+        currentPracticeNum = practiceNumByLang[nextLang] || 1;
         savePrefs();
         applyStaticLabels();
         loadActivePuzzle();
@@ -986,7 +1079,7 @@
       setFeedback(t().claimedToast(res.claimedAttempts || 0), "info");
       await loadActivePuzzle();
     } catch (err) {
-      els.authError.textContent = err.message;
+      els.authError.textContent = errorText(err);
     }
   });
 
@@ -1012,7 +1105,13 @@
     } catch (_) {}
   }
 
-  applyTheme(localStorage.getItem(THEME_KEY) || "dark");
+  // Guarded: with storage blocked (privacy mode, some embedded browsers) an unguarded
+  // localStorage read threw here and stopped init() from ever running — a blank game.
+  let savedTheme = null;
+  try {
+    savedTheme = localStorage.getItem(THEME_KEY);
+  } catch (_) {}
+  applyTheme(savedTheme === "light" ? "light" : "dark");
   els.btnTheme.addEventListener("click", () => {
     const cur = document.documentElement.getAttribute("data-theme") || "dark";
     applyTheme(cur === "dark" ? "light" : "dark");

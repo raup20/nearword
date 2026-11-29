@@ -35,7 +35,7 @@ KA_BENCHMARK: Dict[str, Dict[str, List[str]]] = {
     },
     "თბილისი": {  # Tbilisi
         "top100": ["საქართველო", "ქუთაისი", "ბათუმი", "კავკასია", "ქალაქი", "დედაქალაქი"],
-        "assoc500": ["რუსთავი", "მტკვარი", "გორგია" if False else "გორი", "კახეთი", "სვანეთი"],
+        "assoc500": ["რუსთავი", "მტკვარი", "გორი", "კახეთი", "სვანეთი"],
         "not1000": ["პინგვინი", "ვიოლინო", "შოკოლადი", "პეპელა"],
     },
     "ღვინო": {  # wine
@@ -75,6 +75,36 @@ KA_BENCHMARK: Dict[str, Dict[str, List[str]]] = {
     },
 }
 
+# Expansion set for the puzzles added in the 100-puzzle update. Written after looking at the
+# rankings, so it is a regression guard, NOT an unbiased held-out benchmark.
+KA_EXPANSION_CHECKS: Dict[str, Dict[str, List[str]]] = {
+    "ხაჭაპური": {
+        "top100": ["ყველი", "ხინკალი", "ლობიანი", "პური", "სულუგუნი"],
+        "assoc500": ["ცომი", "კერძი", "იმერეთი"],
+        "not1000": ["ვულკანი", "პინგვინი", "ტელეფონი"],
+    },
+    "სვანეთი": {
+        "top100": ["მესტია", "უშგული", "სვანი", "იმერეთი", "სამეგრელო"],
+        "assoc500": ["მთა", "კოშკი", "კავკასია"],
+        "not1000": ["შოკოლადი", "ვიოლინო", "პინგვინი"],
+    },
+    "გაზაფხული": {
+        "top100": ["ზამთარი", "ზაფხული", "შემოდგომა", "ყვავილობა"],
+        "assoc500": ["ყვავილი", "მარტი", "აპრილი"],
+        "not1000": ["წყარო", "ზამბარა", "ვულკანი"],
+    },
+    "სუფრა": {
+        "top100": ["თამადა", "ლხინი", "სადღეგრძელო", "მაგიდა"],
+        "assoc500": ["ღვინო", "ქეიფი", "სტუმარი"],
+        "not1000": ["ცხრილი", "ვულკანი", "პინგვინი"],
+    },
+    "ძაღლი": {
+        "top100": ["კატა", "ლეკვი", "ნაგაზი", "მგელი"],
+        "assoc500": ["ძვალი", "ცხოველი", "მეგობარი"],
+        "not1000": ["ვულკანი", "ვიოლინო", "შოკოლადი"],
+    },
+}
+
 
 def main() -> None:
     print("=== 1. GEORGIAN (ქართული) SANITY & MORPHOLOGY CHECKS ===")
@@ -107,7 +137,10 @@ def main() -> None:
 
     non_ka = [w for w in vocab if not KA_RE.match(w)]
     leaked_sw = vset & stopwords
-    leaked_slurs = (vset | set(aliases.keys()) | set(aliases.values())) & bka.KA_HARD_BLOCKLIST
+    # Hand-listed slurs plus every word whose Wiktionary senses are all vulgar/offensive/slur
+    lemmas, _ = bka.parse_kaikki_georgian()
+    blocked = bka.KA_HARD_BLOCKLIST | {w for w, e in lemmas.items() if e.offensive_only}
+    leaked_slurs = (vset | set(aliases.keys()) | set(aliases.values())) & blocked
     chains = [k for k, v in aliases.items() if v in aliases]
     if non_ka or leaked_sw or leaked_slurs or chains:
         print(f"  [FAIL] non_ka={len(non_ka)}, sw={leaked_sw}, slurs={leaked_slurs}, chains={len(chains)}")
@@ -139,9 +172,26 @@ def main() -> None:
     else:
         print(f"  [PASS] all {len(morphology_checks)} Georgian case/postposition/plural inflections map cleanly")
 
-    print("\n=== 2. GEORGIAN SEMANTIC BENCHMARK ===")
+    missing_targets = [w for w in list(KA_BENCHMARK) + list(KA_EXPANSION_CHECKS)
+                       if not (bka.RANKINGS_DIR / f"{w}.json").exists()]
+    if missing_targets:
+        print(f"  [FAIL] benchmark targets without a ranking file: {missing_targets}")
+        ok = False
+
+    print("\n=== 2. GEORGIAN SEMANTIC BENCHMARK (tune set) ===")
+    run_benchmark("KA TUNE", KA_BENCHMARK, vocab)
+    print("\n=== 3. EXPANSION REGRESSION CHECKS (not held-out) ===")
+    run_benchmark("KA EXPANSION", KA_EXPANSION_CHECKS, vocab)
+
+    if not ok:
+        raise SystemExit(1)
+
+
+def run_benchmark(label: str, bench: Dict[str, Dict[str, List[str]]], vocab: List[str]) -> None:
+    """Expected words that are missing from the vocabulary count as misses (a player who
+    types them gets "not in dictionary"), instead of being silently skipped."""
     t100_hit = t100_tot = a500_hit = a500_tot = neg_bad = neg_tot = 0
-    for target, groups in KA_BENCHMARK.items():
+    for target, groups in bench.items():
         p = bka.RANKINGS_DIR / f"{target}.json"
         if not p.exists():
             continue
@@ -149,19 +199,17 @@ def main() -> None:
         pos = {vocab[idx]: r + 1 for r, idx in enumerate(ranks)}
         tm, am, nb = [], [], []
         for w in groups["top100"]:
-            if w in pos:
-                t100_tot += 1
-                if pos[w] <= 100:
-                    t100_hit += 1
-                else:
-                    tm.append(f"{w}#{pos[w]}")
+            t100_tot += 1
+            if pos.get(w, 10**9) <= 100:
+                t100_hit += 1
+            else:
+                tm.append(f"{w}#{pos.get(w, 'not-in-vocab')}")
         for w in groups["assoc500"]:
-            if w in pos:
-                a500_tot += 1
-                if pos[w] <= 500:
-                    a500_hit += 1
-                else:
-                    am.append(f"{w}#{pos[w]}")
+            a500_tot += 1
+            if pos.get(w, 10**9) <= 500:
+                a500_hit += 1
+            else:
+                am.append(f"{w}#{pos.get(w, 'not-in-vocab')}")
         for w in groups["not1000"]:
             if w in pos:
                 neg_tot += 1
@@ -172,13 +220,10 @@ def main() -> None:
             print(f"  {target:10s} | missed@100: {tm} | missed_assoc@500: {am} | neg_viol: {nb}")
 
     print(
-        f"\nKA SUMMARY: Recall@100 = {t100_hit / max(1, t100_tot) * 100:.1f}% | "
+        f"\n{label} SUMMARY: Recall@100 = {t100_hit / max(1, t100_tot) * 100:.1f}% | "
         f"Assoc@500 = {a500_hit / max(1, a500_tot) * 100:.1f}% | "
         f"NegViol@1000 = {neg_bad / max(1, neg_tot) * 100:.1f}%"
     )
-
-    if not ok:
-        raise SystemExit(1)
 
 
 if __name__ == "__main__":

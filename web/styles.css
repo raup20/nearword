@@ -916,3 +916,11 @@ button:disabled {
   .topbar { flex-wrap: wrap; }
   .game-grid { grid-template-columns: repeat(4, 1fr); }
 }
+
+/* Today's daily in the practice grid: locked (playing it in practice would reveal the answer) */
+.game-tile.is-daily {
+  border-style: dashed;
+  border-color: var(--accent);
+  color: var(--accent);
+  opacity: 0.85;
+}

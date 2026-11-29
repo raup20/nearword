@@ -26,9 +26,11 @@ import org.springframework.web.servlet.config.annotation.ViewControllerRegistry
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.MessageDigest
 import java.time.Duration
 import java.util.ArrayDeque
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 object CallerContext {
     const val ATTR = "WARMWORD_CALLER"
@@ -38,9 +40,11 @@ object CallerContext {
             ?: throw IllegalStateException("CallerIdentity missing on request")
 }
 
-class RateLimitFilter : OncePerRequestFilter() {
+class RateLimitFilter(private val props: WarmwordProperties) : OncePerRequestFilter() {
     private val authBuckets = ConcurrentHashMap<String, ArrayDeque<Long>>()
     private val apiBuckets = ConcurrentHashMap<String, ArrayDeque<Long>>()
+    private val requestCounter = AtomicLong()
+    private val proxySecretBytes = props.proxySecret.trim().toByteArray(Charsets.UTF_8)
 
     override fun doFilterInternal(
         request: HttpServletRequest,
@@ -49,10 +53,31 @@ class RateLimitFilter : OncePerRequestFilter() {
     ) {
         val path = request.requestURI
         if (path.startsWith("/api/")) {
-            val ip = request.getHeader("CF-Connecting-IP")
-                ?: request.getHeader("X-Forwarded-For")?.substringBefore(',')?.trim()
-                ?: request.remoteAddr
-                ?: "unknown"
+            val ip: String
+            if (proxySecretBytes.isNotEmpty()) {
+                val presented = request.getHeader(PROXY_HEADER)?.toByteArray(Charsets.UTF_8) ?: ByteArray(0)
+                if (!MessageDigest.isEqual(presented, proxySecretBytes)) {
+                    response.status = HttpStatus.FORBIDDEN.value()
+                    response.contentType = "application/json"
+                    response.writer.write("""{"code":"DIRECT_ACCESS_FORBIDDEN","message":"Use https://warmword.pages.dev."}""")
+                    return
+                }
+                ip = request.getHeader(CLIENT_IP_HEADER)?.trim()?.takeIf { it.isNotEmpty() } ?: "unknown"
+            } else {
+                // Without the proxy secret, every request that comes through the Cloudflare
+                // Pages Function can arrive with Cloudflare's shared Worker egress IP in
+                // CF-Connecting-IP, so all players may share one bucket. Set
+                // WARMWORD_PROXY_SECRET on both sides to get real per-player limits.
+                ip = request.getHeader("CF-Connecting-IP")
+                    ?: request.getHeader("X-Forwarded-For")?.substringBefore(',')?.trim()
+                    ?: request.remoteAddr
+                    ?: "unknown"
+            }
+
+            if (requestCounter.incrementAndGet() % 2_000L == 0L) {
+                evictIdle(authBuckets)
+                evictIdle(apiBuckets)
+            }
 
             val isAuthWrite = path.startsWith("/api/v1/auth/") && request.method == "POST"
             val allowed = if (isAuthWrite) {
@@ -70,6 +95,19 @@ class RateLimitFilter : OncePerRequestFilter() {
             }
         }
         filterChain.doFilter(request, response)
+    }
+
+    /** Drops buckets with no request in the last window so the maps cannot grow forever. */
+    private fun evictIdle(map: ConcurrentHashMap<String, ArrayDeque<Long>>) {
+        val cutoff = System.currentTimeMillis() - 60_000L
+        map.entries.removeIf { (_, deque) ->
+            synchronized(deque) { deque.isEmpty() || deque.peekLast() < cutoff }
+        }
+    }
+
+    companion object {
+        const val PROXY_HEADER = "X-Warmword-Proxy"
+        const val CLIENT_IP_HEADER = "X-Warmword-Client-IP"
     }
 
     private fun allow(
@@ -110,11 +148,12 @@ class CallerIdentityFilter(
             var rawGuest = cookies.firstOrNull { it.name == AuthController.GUEST_COOKIE }?.value
             if (rawGuest.isNullOrBlank() || rawGuest.length < 16) {
                 rawGuest = authService.generateOpaqueToken()
-                val sameSite = if (props.cookieSecure) "None" else "Lax"
+                // Lax: the UI calls the API same-origin through the Pages proxy, so cookies
+                // never need to travel on cross-site requests (CSRF protection is disabled).
                 val guestCookie = ResponseCookie.from(AuthController.GUEST_COOKIE, rawGuest)
                     .httpOnly(true)
                     .secure(props.cookieSecure)
-                    .sameSite(sameSite)
+                    .sameSite("Lax")
                     .path("/")
                     .maxAge(Duration.ofDays(365))
                     .build()
@@ -169,7 +208,7 @@ class WebAndSecurityConfig(
             .authorizeHttpRequests { auth ->
                 auth.anyRequest().permitAll()
             }
-            .addFilterBefore(RateLimitFilter(), UsernamePasswordAuthenticationFilter::class.java)
+            .addFilterBefore(RateLimitFilter(props), UsernamePasswordAuthenticationFilter::class.java)
             .addFilterAfter(CallerIdentityFilter(authService, props), RateLimitFilter::class.java)
 
         return http.build()

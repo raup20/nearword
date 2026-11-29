@@ -79,11 +79,12 @@ class AuthController(
     }
 
     private fun writeSessionCookie(response: HttpServletResponse, value: String, maxAge: Duration) {
-        val sameSite = if (props.cookieSecure) "None" else "Lax"
+        // Lax, not None: CSRF protection is disabled, so cookies must not ride along on
+        // cross-site POSTs (e.g. a hostile page auto-submitting a form to /give-up)
         val cookie = ResponseCookie.from(SESSION_COOKIE, value)
             .httpOnly(true)
             .secure(props.cookieSecure)
-            .sameSite(sameSite)
+            .sameSite("Lax")
             .path("/")
             .maxAge(maxAge)
             .build()

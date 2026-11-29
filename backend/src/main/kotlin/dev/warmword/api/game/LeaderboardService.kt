@@ -2,6 +2,7 @@ package dev.warmword.api.game
 
 import dev.warmword.api.auth.AuthUser
 import dev.warmword.api.config.ApiException
+import dev.warmword.api.ranking.RankingStore
 import org.springframework.http.HttpStatus
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Service
@@ -13,11 +14,33 @@ import kotlin.math.roundToInt
 class LeaderboardService(
     private val jdbc: JdbcClient,
     private val puzzleService: PuzzleService,
+    private val rankingStore: RankingStore,
 ) {
 
     fun getDailyLeaderboard(lang: String, date: LocalDate?, currentUser: AuthUser?): DailyLeaderboardResponse {
-        val targetDate = date ?: puzzleService.currentBerlinDate()
-        val (dayNumber, puzzle) = puzzleService.getOrAssignDailyPuzzle(lang, targetDate)
+        val today = puzzleService.currentBerlinDate()
+        val targetDate = date ?: today
+        if (targetDate.isAfter(today)) {
+            // Used to create schedule rows for arbitrary future dates on a plain GET
+            throw ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE", "Leaderboards exist only for past and current days.")
+        }
+        val scheduled = if (targetDate == today) {
+            puzzleService.getOrAssignDailyPuzzle(lang, today)
+        } else {
+            if (!rankingStore.hasPack(lang)) {
+                throw ApiException(HttpStatus.NOT_FOUND, "UNSUPPORTED_LANG", "Unsupported language: $lang")
+            }
+            puzzleService.findScheduledDaily(lang, targetDate)
+        }
+        if (scheduled == null) {
+            return DailyLeaderboardResponse(
+                lang = lang.lowercase(),
+                puzzleDate = targetDate.toString(),
+                dayNumber = puzzleService.dayNumberFor(targetDate),
+                entries = emptyList(),
+            )
+        }
+        val (dayNumber, puzzle) = scheduled
 
         val rows = jdbc.sql(
             """
@@ -26,12 +49,14 @@ class LeaderboardService(
             JOIN users u ON u.id = ga.user_id
             WHERE ga.puzzle_id = :pid
               AND ga.is_daily = TRUE
+              AND ga.puzzle_date = :dt
               AND ga.status = 'SOLVED'
             ORDER BY ga.hints_used ASC, ga.guesses_count ASC, ga.duration_ms ASC, ga.completed_at ASC
             LIMIT 50
             """.trimIndent()
         )
             .param("pid", puzzle.id)
+            .param("dt", java.sql.Date.valueOf(targetDate))
             .query { rs, rowNum ->
                 val uid = UUID.fromString(rs.getString("user_id"))
                 DailyLeaderboardEntryDto(
@@ -64,6 +89,9 @@ class LeaderboardService(
             FROM game_attempts ga
             JOIN users u ON u.id = ga.user_id
             JOIN puzzles p ON p.id = ga.puzzle_id
+            -- only attempts on the puzzle that really was the daily on that date count
+            JOIN daily_schedule ds
+              ON ds.lang = p.lang AND ds.puzzle_id = ga.puzzle_id AND ds.puzzle_date = ga.puzzle_date
             WHERE p.lang = :lang
               AND ga.is_daily = TRUE
               AND ga.status = 'SOLVED'
@@ -93,9 +121,13 @@ class LeaderboardService(
 
         val solvedGuesses = jdbc.sql(
             """
-            SELECT ga.guesses_count, ga.is_daily, ga.puzzle_date
+            SELECT ga.guesses_count,
+                   CASE WHEN ga.is_daily = TRUE AND ds.puzzle_id IS NOT NULL THEN TRUE ELSE FALSE END AS verified_daily,
+                   ga.puzzle_date
             FROM game_attempts ga
             JOIN puzzles p ON p.id = ga.puzzle_id
+            LEFT JOIN daily_schedule ds
+              ON ds.lang = p.lang AND ds.puzzle_id = ga.puzzle_id AND ds.puzzle_date = ga.puzzle_date
             WHERE ga.user_id = :uid AND p.lang = :lang AND ga.status = 'SOLVED'
             """.trimIndent()
         )
@@ -104,7 +136,7 @@ class LeaderboardService(
             .query { rs, _ ->
                 Triple(
                     rs.getInt("guesses_count"),
-                    rs.getBoolean("is_daily"),
+                    rs.getBoolean("verified_daily"),
                     rs.getDate("puzzle_date")?.toLocalDate()
                 )
             }

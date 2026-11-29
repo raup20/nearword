@@ -36,9 +36,11 @@ data class RegisterRequest(
 
 data class LoginRequest(
     @field:NotBlank
+    @field:Size(max = 64)
     val username: String,
 
     @field:NotBlank
+    @field:Size(max = 128)
     val password: String,
 )
 

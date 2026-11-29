@@ -23,6 +23,17 @@ class AuthService(
     private val rng = SecureRandom()
     private val sessionTtl = Duration.ofDays(30)
 
+    // Compared against when the username does not exist, so "unknown user" and "wrong
+    // password" take the same BCrypt time and usernames cannot be enumerated by timing.
+    private val dummyHash: String by lazy { passwordEncoder.encode("warmword-timing-equalizer")!! }
+
+    companion object {
+        /** BCrypt only uses the first 72 bytes. Georgian letters are 3 bytes in UTF-8. */
+        const val BCRYPT_MAX_BYTES = 72
+
+        fun passwordBytes(raw: String): Int = raw.toByteArray(Charsets.UTF_8).size
+    }
+
     fun generateOpaqueToken(): String {
         val bytes = ByteArray(32)
         rng.nextBytes(bytes)
@@ -36,6 +47,14 @@ class AuthService(
 
     @Transactional
     fun register(req: RegisterRequest, guestTokenHash: String?): Pair<AuthUser, Pair<String, Int>> {
+        if (passwordBytes(req.password) > BCRYPT_MAX_BYTES) {
+            // Without this check BCryptPasswordEncoder throws and the user sees a 500
+            throw ApiException(
+                HttpStatus.BAD_REQUEST,
+                "PASSWORD_TOO_LONG",
+                "Password is too long (max 72 bytes; Georgian letters count as 3).",
+            )
+        }
         val cleanUser = req.username.trim()
         val lower = cleanUser.lowercase()
         val existingCount = jdbc.sql("SELECT COUNT(*) FROM users WHERE username_lower = :u")
@@ -93,12 +112,18 @@ class AuthService(
                 )
             }
             .optional()
-            .orElseThrow {
-                ApiException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "Invalid username or password.")
-            }
+            .orElse(null)
 
+        val invalid = ApiException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "Invalid username or password.")
+        if (passwordBytes(req.password) > BCRYPT_MAX_BYTES) {
+            throw invalid // cannot match any stored hash, and BCrypt would throw
+        }
+        if (row == null) {
+            passwordEncoder.matches(req.password, dummyHash)
+            throw invalid
+        }
         if (!passwordEncoder.matches(req.password, row.second)) {
-            throw ApiException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "Invalid username or password.")
+            throw invalid
         }
 
         val user = row.first
@@ -108,6 +133,10 @@ class AuthService(
     }
 
     private fun createSession(userId: UUID, now: Instant): String {
+        // Housekeeping: expired sessions are never read again, so drop them here
+        jdbc.sql("DELETE FROM auth_sessions WHERE expires_at < :now")
+            .param("now", Timestamp.from(now))
+            .update()
         val rawToken = generateOpaqueToken()
         val tokenHash = sha256Hex(rawToken)
         val expires = now.plus(sessionTtl)
@@ -128,7 +157,8 @@ class AuthService(
     @Transactional
     fun claimGuestAttempts(userId: UUID, guestTokenHash: String?): Int {
         if (guestTokenHash.isNullOrBlank()) return 0
-        // Only claim guest attempts where the user doesn't already have an attempt on the same (puzzle_id, is_daily)
+        // Only claim guest attempts where the user doesn't already have an attempt on the same
+        // (puzzle_id, is_daily, puzzle_date) — dailies repeat words, so the date matters
         return jdbc.sql(
             """
             UPDATE game_attempts ga
@@ -140,6 +170,7 @@ class AuthService(
                   WHERE existing.user_id = :uid
                     AND existing.puzzle_id = ga.puzzle_id
                     AND existing.is_daily = ga.is_daily
+                    AND existing.puzzle_date IS NOT DISTINCT FROM ga.puzzle_date
               )
             """.trimIndent()
         )

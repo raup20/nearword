@@ -59,6 +59,9 @@ class LanguagePack(
 
     val totalWords: Int get() = vocab.size
 
+    /** Secret words that currently have a ranking file; DB puzzles outside this set are retired. */
+    val activeWords: Set<String> = manifest.games.map { it.word }.toSet()
+
     fun getRanking(secretWord: String): WordRankData =
         rankingCache.computeIfAbsent(secretWord) { loadRankingFromDisk(it) }
 

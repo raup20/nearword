@@ -35,6 +35,7 @@ data class PracticeItemDto(
     val number: Int,
     val status: String?, // null, "IN_PROGRESS", "SOLVED", "GAVE_UP"
     val guessesCount: Int?,
+    val isTodaysDaily: Boolean = false, // locked in practice while it is today's daily
 )
 
 data class PracticeListResponse(
